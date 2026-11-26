@@ -192,7 +192,8 @@ class AppPage extends StatelessWidget {
   }
 }
 
-/// Centers content and limits its width on large windows.
+/// Limits the content width on large windows (left-aligned on Windows,
+/// centered on Android tablets).
 class ContentConstraint extends StatelessWidget {
   const ContentConstraint({
     super.key,
@@ -206,7 +207,12 @@ class ContentConstraint extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Align(
-      alignment: Alignment.topCenter,
+      // Windows: under the page title, as WinUI pages (centered content
+      // left a wide gap next to the title when the pane is collapsed).
+      // Android tablets: centered.
+      alignment: PlatformStyle.isFluent
+          ? AlignmentDirectional.topStart
+          : AlignmentDirectional.topCenter,
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxWidth),
         child: child,
