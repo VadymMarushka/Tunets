@@ -273,47 +273,6 @@ void main() {
       expect(find.byType(TripCard), findsNothing);
     });
 
-    testWidgets('weather filled in later from the details; offline the '
-        'button is off', (tester) async {
-      await setWindow(tester, const Size(412, 915));
-      final trips = FakeTripsRepository();
-      await tester.pumpWidget(
-        testApp(
-          auth: FakeAuthRepository(signedIn: _vadym),
-          trips: trips,
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tapText(tester, 'Trips');
-      await tapText(tester, 'Shatsk Pond');
-      expect(find.text('24°C'), findsOneWidget);
-
-      // Online: Open-Meteo values are shown first, saved after "Replace".
-      await tester.tap(find.widgetWithText(TextButton, 'Fill weather'));
-      await tester.pumpAndSettle();
-      expect(find.text('Replace the weather?'), findsOneWidget);
-      await tester.tap(find.widgetWithText(TextButton, 'Replace'));
-      await tester.pumpAndSettle();
-      await flushNotices(tester);
-      expect(find.text('9°C'), findsOneWidget);
-      expect(
-        trips
-            .trips('u1')
-            .firstWhere((t) => t.waterBody == 'Shatsk Pond')
-            .weather
-            .windLabel,
-        'SW 4 m/s',
-      );
-
-      // At the water, without network: the button can't be pressed.
-      trips.goOffline();
-      await tester.pumpAndSettle();
-      final button = tester.widget<TextButton>(
-        find.widgetWithText(TextButton, 'Fill weather'),
-      );
-      expect(button.onPressed, isNull);
-    });
-
     testWidgets('trips that fail to load show Retry', (tester) async {
       await setWindow(tester, const Size(412, 915));
       final trips = FakeTripsRepository()

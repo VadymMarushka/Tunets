@@ -18,7 +18,6 @@ import 'data/repositories/profile_repository.dart';
 import 'data/repositories/settings_repository.dart';
 import 'data/repositories/species_repository.dart';
 import 'data/repositories/trips_repository.dart';
-import 'data/repositories/weather_repository.dart';
 import 'firebase_options.dart';
 
 /// Keys passed at build time:
@@ -110,7 +109,6 @@ Future<void> main() async {
       photoQueue: photos,
       photoCache: PhotoCache(),
       species: CachedSpeciesRepository(),
-      weather: OpenMeteoWeatherRepository(),
       settings: SettingsRepository(prefs),
       analytics: analytics,
       crashes: crashes,

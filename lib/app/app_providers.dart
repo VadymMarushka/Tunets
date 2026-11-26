@@ -11,7 +11,6 @@ import '../data/repositories/profile_repository.dart';
 import '../data/repositories/settings_repository.dart';
 import '../data/repositories/species_repository.dart';
 import '../data/repositories/trips_repository.dart';
-import '../data/repositories/weather_repository.dart';
 import '../features/photos/bloc/photo_sync_bloc.dart';
 import '../features/trips/bloc/species_bloc.dart';
 import '../features/trips/bloc/trips_bloc.dart';
@@ -27,8 +26,8 @@ import 'bloc/theme_bloc.dart';
 ///   the root navigator, next to (not under) the home page, and still need
 ///   them.
 ///
-/// `main.dart` passes the real implementations (Firebase, Supabase,
-/// Open-Meteo), tests pass fakes.
+/// `main.dart` passes the real implementations (Firebase, Supabase),
+/// tests pass fakes.
 class AppProviders extends StatelessWidget {
   const AppProviders({
     super.key,
@@ -39,7 +38,6 @@ class AppProviders extends StatelessWidget {
     required this.photoQueue,
     required this.photoCache,
     required this.species,
-    required this.weather,
     required this.settings,
     required this.analytics,
     required this.crashes,
@@ -55,7 +53,6 @@ class AppProviders extends StatelessWidget {
   final PendingPhotoQueue photoQueue;
   final PhotoCache photoCache;
   final SpeciesRepository species;
-  final WeatherRepository weather;
   final SettingsRepository settings;
   final AnalyticsService analytics;
   final CrashReporter crashes;
@@ -72,7 +69,6 @@ class AppProviders extends StatelessWidget {
         RepositoryProvider<PendingPhotoQueue>.value(value: photoQueue),
         RepositoryProvider<PhotoCache>.value(value: photoCache),
         RepositoryProvider<SpeciesRepository>.value(value: species),
-        RepositoryProvider<WeatherRepository>.value(value: weather),
         RepositoryProvider<SettingsRepository>.value(value: settings),
         RepositoryProvider<AnalyticsService>.value(value: analytics),
         RepositoryProvider<CrashReporter>.value(value: crashes),

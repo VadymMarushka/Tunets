@@ -148,22 +148,6 @@ abstract final class AppStrings {
   static const tripUpdated = 'Changes saved';
   static const savingTrip = 'Saving…';
 
-  // Weather from the Open-Meteo API (LR6, task 9)
-  static const fillWeather = 'Fill weather';
-  static const fillWeatherHint =
-      'Weather at the water body at the trip time, from Open-Meteo';
-  static const fillWeatherOffline =
-      'Available online. Enter the weather by hand, or fill it in later '
-      'at home: past days are in the weather archive too.';
-  static const replaceWeatherTitle = 'Replace the weather?';
-  static String replaceWeatherMessage(String place, String values) =>
-      'Open-Meteo for $place at the trip time: $values. '
-      'The weather of this trip will be replaced.';
-  static const replace = 'Replace';
-  static const weatherUpdated = 'Weather updated';
-  static String weatherFilledFrom(String place) =>
-      'Weather filled in for $place';
-
   // Species list (Firestore, copy on the device)
   static const speciesOffline =
       'Connect to the internet to load the species list';

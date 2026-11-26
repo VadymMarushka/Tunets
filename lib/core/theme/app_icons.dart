@@ -66,8 +66,6 @@ abstract final class AppIcons {
   static IconData get retry => _pick(Icons.refresh, fl.FluentIcons.refresh);
   static IconData get share =>
       _pick(Icons.share_outlined, fl.FluentIcons.share);
-  static IconData get weatherFill =>
-      _pick(Icons.cloud_download_outlined, fl.FluentIcons.cloud_download);
   static IconData get error =>
       _pick(Icons.error_outline, fl.FluentIcons.error_badge);
   static IconData get notes =>

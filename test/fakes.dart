@@ -10,7 +10,6 @@ import 'package:fishing_diary/core/services/photo_cache.dart';
 import 'package:fishing_diary/data/models/stored_photo.dart';
 import 'package:fishing_diary/data/models/trip.dart';
 import 'package:fishing_diary/data/models/user_profile.dart';
-import 'package:fishing_diary/data/models/weather_api.dart';
 import 'package:fishing_diary/data/repositories/auth_failure.dart';
 import 'package:fishing_diary/data/repositories/auth_repository.dart';
 import 'package:fishing_diary/data/repositories/offline_photo_storage.dart';
@@ -19,7 +18,6 @@ import 'package:fishing_diary/data/repositories/profile_repository.dart';
 import 'package:fishing_diary/data/repositories/settings_repository.dart';
 import 'package:fishing_diary/data/repositories/species_repository.dart';
 import 'package:fishing_diary/data/repositories/trips_repository.dart';
-import 'package:fishing_diary/data/repositories/weather_repository.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -323,32 +321,6 @@ class FakeSpeciesRepository implements SpeciesRepository {
   Future<List<String>> loadSpecies() async => species;
 }
 
-/// [WeatherRepository] returning [weather] at a fixed place, or throwing
-/// [failWith].
-class FakeWeatherRepository implements WeatherRepository {
-  FakeWeatherRepository({this.failWith});
-
-  static const weather = Weather(
-    temperatureC: 9,
-    pressureHpa: 998,
-    windDirection: 'SW',
-    windSpeed: 4,
-  );
-
-  WeatherFailure? failWith;
-  final requests = <String>[];
-
-  @override
-  Future<WeatherReport> weatherAt(String place, DateTime dateTime) async {
-    requests.add(place);
-    if (failWith != null) throw failWith!;
-    return WeatherReport(
-      place: GeoLocation(name: place, latitude: 51.5, longitude: 23.8),
-      weather: weather,
-    );
-  }
-}
-
 /// [PhotoCache] in a temporary folder of the test run.
 PhotoCache testPhotoCache() =>
     PhotoCache(directory: () => Directory.systemTemp.createTemp('tunets_'));
@@ -368,7 +340,6 @@ Widget testApp({
   TripsRepository? trips,
   ProfileRepository? profiles,
   FakePhotoStorage? photos,
-  WeatherRepository? weather,
 }) {
   final storage = photos ?? FakePhotoStorage();
   return AppProviders(
@@ -379,7 +350,6 @@ Widget testApp({
     photoQueue: storage,
     photoCache: testPhotoCache(),
     species: FakeSpeciesRepository(),
-    weather: weather ?? FakeWeatherRepository(),
     settings: SettingsRepository(testPrefs),
     analytics: const NoopAnalyticsService(),
     crashes: const NoopCrashReporter(),

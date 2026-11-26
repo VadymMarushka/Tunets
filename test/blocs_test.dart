@@ -11,7 +11,6 @@ import 'package:fishing_diary/data/models/trip.dart';
 import 'package:fishing_diary/data/models/user_profile.dart';
 import 'package:fishing_diary/data/repositories/settings_repository.dart';
 import 'package:fishing_diary/data/repositories/trips_repository.dart';
-import 'package:fishing_diary/data/repositories/weather_repository.dart';
 import 'package:fishing_diary/features/auth/bloc/auth_form_bloc.dart';
 import 'package:fishing_diary/features/photos/bloc/photo_upload_bloc.dart';
 import 'package:fishing_diary/features/profile/bloc/profile_bloc.dart';
@@ -19,7 +18,6 @@ import 'package:fishing_diary/features/trips/bloc/create_trip_bloc.dart';
 import 'package:fishing_diary/features/trips/bloc/species_bloc.dart';
 import 'package:fishing_diary/features/trips/bloc/trips_bloc.dart';
 import 'package:fishing_diary/features/trips/bloc/update_trip_bloc.dart';
-import 'package:fishing_diary/features/trips/bloc/weather_bloc.dart';
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
@@ -610,50 +608,6 @@ void main() {
       await draft.close(discardDraft: true);
       expect(storage.deleted, ['users/u1/catches/1.jpg']);
     });
-  });
-
-  group('WeatherBloc', () {
-    blocTest<WeatherBloc, WeatherState>(
-      'fills the weather from the service',
-      build: () => WeatherBloc(
-        weather: FakeWeatherRepository(),
-        analytics: analytics,
-        crashes: crashes,
-      ),
-      act: (bloc) => bloc.add(
-        WeatherRequested(place: 'Svitiaz', dateTime: DateTime(2026, 9, 1, 7)),
-      ),
-      expect: () => [
-        isA<WeatherLoading>(),
-        isA<WeatherLoaded>().having(
-          (s) => s.report.weather.windLabel,
-          'wind',
-          'SW 4 m/s',
-        ),
-      ],
-    );
-
-    blocTest<WeatherBloc, WeatherState>(
-      'an unknown place is reported',
-      build: () => WeatherBloc(
-        weather: FakeWeatherRepository(
-          failWith: const WeatherFailure("Couldn't find it."),
-        ),
-        analytics: analytics,
-        crashes: crashes,
-      ),
-      act: (bloc) => bloc.add(
-        WeatherRequested(place: 'Nowhere', dateTime: DateTime(2026, 9, 1)),
-      ),
-      expect: () => [
-        isA<WeatherLoading>(),
-        isA<WeatherError>().having(
-          (s) => s.message,
-          'message',
-          "Couldn't find it.",
-        ),
-      ],
-    );
   });
 
   group('SpeciesBloc', () {

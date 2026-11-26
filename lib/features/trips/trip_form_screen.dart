@@ -32,8 +32,6 @@ import 'bloc/create_trip_bloc.dart';
 import 'bloc/species_bloc.dart';
 import 'bloc/trips_bloc.dart';
 import 'bloc/update_trip_bloc.dart';
-import 'bloc/weather_bloc.dart';
-import 'fill_weather_button.dart';
 
 /// S-6. Create / edit a trip (FR-4, FR-5).
 ///
@@ -41,8 +39,8 @@ import 'fill_weather_button.dart';
 /// "Save" validates them, builds a [Trip] and sends it to
 /// [CreateTripBloc] (new trip) or [UpdateTripBloc] (editing), which store
 /// it in Cloud Firestore; the form closes when that succeeds. Each catch
-/// row uploads its photo right away through its own [PhotoUploadBloc];
-/// "Fill weather" asks [WeatherBloc] (Open-Meteo REST API).
+/// row (and the trip itself) uploads its photo right away through its own
+/// [PhotoUploadBloc].
 class TripFormScreen extends StatelessWidget {
   const TripFormScreen({super.key, this.trip});
 
@@ -75,13 +73,6 @@ class TripFormScreen extends StatelessWidget {
               crashes: context.read(),
             ),
           ),
-        BlocProvider(
-          create: (context) => WeatherBloc(
-            weather: context.read(),
-            analytics: context.read(),
-            crashes: context.read(),
-          ),
-        ),
       ],
       child: _TripForm(trip: trip, userId: userId),
     );
@@ -296,30 +287,6 @@ class _TripFormState extends State<_TripForm> {
     }
   }
 
-  void _fillWeather() {
-    context.read<WeatherBloc>().add(
-      WeatherRequested(place: _waterBody.text, dateTime: _dateTime),
-    );
-  }
-
-  void _onWeather(BuildContext context, WeatherState state) {
-    switch (state) {
-      case WeatherLoaded(:final report):
-        final weather = report.weather;
-        setState(() {
-          _temperature.text = '${weather.temperatureC}';
-          _pressure.text = '${weather.pressureHpa}';
-          _windSpeed.text = '${weather.windSpeed}';
-          _windDirection = weather.windDirection;
-        });
-        showNotice(context, AppStrings.weatherFilledFrom(report.place.label));
-      case WeatherError(:final message):
-        showNotice(context, message, kind: NoticeKind.error);
-      case WeatherInitial() || WeatherLoading():
-        break;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final saving = _isEditing
@@ -353,7 +320,6 @@ class _TripFormState extends State<_TripForm> {
               error: state is TripCreateErrorState ? state.message : null,
             ),
           ),
-        BlocListener<WeatherBloc, WeatherState>(listener: _onWeather),
       ],
       child: page,
     );
@@ -390,11 +356,7 @@ class _TripFormState extends State<_TripForm> {
           final twoColumns = constraints.maxWidth >= Breakpoints.twoColumns;
           final main = [
             _section(AppStrings.trip, _tripFields()),
-            _section(
-              AppStrings.weather,
-              _weatherFields(),
-              trailing: FillWeatherButton(onPressed: _fillWeather),
-            ),
+            _section(AppStrings.weather, _weatherFields()),
             _section(AppStrings.tackle, _tackleFields()),
             _section(AppStrings.notes, [
               AppTextField(
