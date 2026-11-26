@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -9,21 +10,40 @@ import 'app/tunets_app.dart';
 import 'core/platform/platform_style.dart';
 import 'core/services/analytics_service.dart';
 import 'core/services/crash_reporter.dart';
+import 'core/services/photo_cache.dart';
 import 'data/repositories/auth_repository.dart';
+import 'data/repositories/offline_photo_storage.dart';
+import 'data/repositories/photo_storage_repository.dart';
+import 'data/repositories/profile_repository.dart';
 import 'data/repositories/settings_repository.dart';
+import 'data/repositories/species_repository.dart';
 import 'data/repositories/trips_repository.dart';
 import 'firebase_options.dart';
 
-/// Keys for the Windows services, passed at build time:
+/// Keys passed at build time:
 /// `flutter run --dart-define-from-file=env.json` (see env.example.json).
 const _sentryDsn = String.fromEnvironment('SENTRY_DSN');
 const _aptabaseAppKey = String.fromEnvironment('APTABASE_APP_KEY');
 
+/// Supabase project (photo storage). The anon key is public by design:
+/// what it may do is limited by the bucket's Storage Policies.
+const _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
+const _supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Firebase (Auth on both platforms; Analytics and Crashlytics on Android).
+  // Firebase (Auth and Firestore on both platforms; Analytics and
+  // Crashlytics on Android).
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+
+  // Cloud Firestore keeps a copy of the user's data on the device: the
+  // lists open without network, and changes made offline are queued and
+  // sent when the connection is back. Must be set before the first query.
+  FirebaseFirestore.instance.settings = const Settings(
+    persistenceEnabled: true,
+    cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
+  );
 
   final AnalyticsService analytics;
   final CrashReporter crashes;
@@ -67,10 +87,28 @@ Future<void> main() async {
   // is there from the start (no flash of the system theme).
   final prefs = await SharedPreferences.getInstance();
 
+  // A change the server rejected after the device applied it (Firestore
+  // then rolls it back in the lists itself): only reported.
+  void onSyncError(Object error, StackTrace stack) =>
+      crashes.recordError(error, stack, reason: 'firestore_sync');
+
+  // Photos: Supabase Storage online; a queue on the device offline.
+  final photos = OfflineFirstPhotoStorage(
+    SupabasePhotoStorageRepository(
+      url: _supabaseUrl,
+      anonKey: _supabaseAnonKey,
+    ),
+  );
+
   runApp(
     AppProviders(
       auth: FirebaseAuthRepository(),
-      trips: LocalTripsRepository(),
+      trips: FirestoreTripsRepository(onSyncError: onSyncError),
+      profiles: FirestoreProfileRepository(onSyncError: onSyncError),
+      photos: photos,
+      photoQueue: photos,
+      photoCache: PhotoCache(),
+      species: CachedSpeciesRepository(),
       settings: SettingsRepository(prefs),
       analytics: analytics,
       crashes: crashes,

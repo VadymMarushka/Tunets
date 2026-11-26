@@ -3,7 +3,10 @@
 // In `isFluent ? a : b` expressions, `a` is the Windows value, `b` the Android one.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../app/bloc/auth_bloc.dart';
 
 import '../../core/platform/platform_style.dart';
 import '../../core/strings/app_strings.dart';
@@ -18,49 +21,104 @@ import '../../core/widgets/app_pickers.dart';
 import '../../core/widgets/app_text_field.dart';
 import '../../core/widgets/dialogs.dart';
 import '../../core/widgets/info_chips.dart';
-import '../../core/widgets/photo_drop_zone.dart';
+import '../../core/widgets/photo_slot.dart';
 import '../../core/widgets/section_header.dart';
-import '../../data/mock/mock_data.dart';
 import '../../data/models/catch_entry.dart';
+import '../../data/models/stored_photo.dart';
 import '../../data/models/trip.dart';
+import '../photos/bloc/photo_sync_bloc.dart';
+import '../photos/bloc/photo_upload_bloc.dart';
+import 'bloc/create_trip_bloc.dart';
+import 'bloc/species_bloc.dart';
 import 'bloc/trips_bloc.dart';
+import 'bloc/update_trip_bloc.dart';
 
 /// S-6. Create / edit a trip (FR-4, FR-5).
 ///
 /// While the form is open its values are ephemeral state of this screen.
-/// "Save" validates them, builds a [Trip] and sends [TripSaved] to
-/// [TripsBloc], which stores it on the device. Catch photos are not
-/// stored yet (the photo zone is a placeholder).
-class TripFormScreen extends StatefulWidget {
+/// "Save" validates them, builds a [Trip] and sends it to
+/// [CreateTripBloc] (new trip) or [UpdateTripBloc] (editing), which store
+/// it in Cloud Firestore; the form closes when that succeeds. Each catch
+/// row (and the trip itself) uploads its photo right away through its own
+/// [PhotoUploadBloc].
+class TripFormScreen extends StatelessWidget {
   const TripFormScreen({super.key, this.trip});
 
   /// Trip to edit; `null` creates a new one.
   final Trip? trip;
 
   @override
-  State<TripFormScreen> createState() => _TripFormScreenState();
+  Widget build(BuildContext context) {
+    final userId = context.read<AuthBloc>().state.user?.uid ?? '';
+    final trip = this.trip;
+    return MultiBlocProvider(
+      providers: [
+        if (trip == null)
+          BlocProvider(
+            create: (context) => CreateTripBloc(
+              userId: userId,
+              trips: context.read(),
+              analytics: context.read(),
+              crashes: context.read(),
+            ),
+          )
+        else
+          BlocProvider(
+            create: (context) => UpdateTripBloc(
+              userId: userId,
+              trips: context.read(),
+              photos: context.read(),
+              photoCache: context.read(),
+              analytics: context.read(),
+              crashes: context.read(),
+            ),
+          ),
+      ],
+      child: _TripForm(trip: trip, userId: userId),
+    );
+  }
 }
 
 class _CatchDraft {
-  _CatchDraft({this.species, this.weight = '', this.count = '1'});
+  _CatchDraft({
+    required this.photos,
+    this.species,
+    this.weight = '',
+    this.count = '1',
+  });
 
   final key = UniqueKey();
   String? species;
   String weight;
   String count;
 
-  /// Untouched row (no species, no weight): ignored on save, so a trip
-  /// without fish doesn't need its empty row removed first.
-  bool get isBlank => species == null && weight.trim().isEmpty;
+  /// This row's photo slot: pick → check → upload (FR-5).
+  final PhotoUploadBloc photos;
+
+  /// Untouched row (no species, no weight, no photo): ignored on save, so a
+  /// trip without fish doesn't need its empty row removed first.
+  bool get isBlank =>
+      species == null && weight.trim().isEmpty && photos.state.photo == null;
 
   CatchEntry toEntry() => CatchEntry(
     species: species!,
     weightKg: Validators.parseDecimal(weight)!,
     count: int.parse(count.trim()),
+    photo: photos.state.photo,
   );
 }
 
-class _TripFormScreenState extends State<TripFormScreen> {
+class _TripForm extends StatefulWidget {
+  const _TripForm({required this.trip, required this.userId});
+
+  final Trip? trip;
+  final String userId;
+
+  @override
+  State<_TripForm> createState() => _TripFormState();
+}
+
+class _TripFormState extends State<_TripForm> {
   final _formKey = GlobalKey<FormState>();
   late DateTime _dateTime;
   late final TextEditingController _waterBody;
@@ -99,19 +157,52 @@ class _TripFormScreenState extends State<TripFormScreen> {
     _notes = TextEditingController(text: trip?.notes ?? '');
     _tackle = [...?trip?.tackle];
     _catches = trip == null
-        ? [_CatchDraft()]
+        ? [_newDraft()]
         : [
             for (final c in trip.catches)
               _CatchDraft(
+                photos: _photoSlot(c.photo),
                 species: c.species,
                 weight: c.weightKg.toString(),
                 count: c.count.toString(),
               ),
           ];
+    // The species list is loaded after sign-in; ask again if it is still
+    // empty (e.g. the app started offline and there was no copy yet).
+    final species = context.read<SpeciesBloc>();
+    if (species.state.species.isEmpty) species.add(const SpeciesRequested());
   }
+
+  PhotoUploadBloc _photoSlot(
+    StoredPhoto? initial, {
+    String folder = 'catches',
+  }) => PhotoUploadBloc(
+    userId: widget.userId,
+    folder: folder,
+    storage: context.read(),
+    cache: context.read(),
+    crashes: context.read(),
+    initial: initial,
+  );
+
+  _CatchDraft _newDraft() => _CatchDraft(photos: _photoSlot(null));
+
+  /// The trip was stored: photos uploaded in this form are in use.
+  bool _saved = false;
+
+  /// The trip's own photo (shown at the top of the trip).
+  late final PhotoUploadBloc _tripPhoto = _photoSlot(
+    widget.trip?.photo,
+    folder: 'trips',
+  );
 
   @override
   void dispose() {
+    // Leaving without saving: delete the photos this form uploaded.
+    for (final draft in _catches) {
+      draft.photos.close(discardDraft: !_saved);
+    }
+    _tripPhoto.close(discardDraft: !_saved);
     _tackleController.dispose();
     _waterBody.dispose();
     _temperature.dispose();
@@ -128,7 +219,17 @@ class _TripFormScreenState extends State<TripFormScreen> {
     _tackleController.clear();
   }
 
+  bool get _isSaving => switch (_isEditing) {
+    true => context.read<UpdateTripBloc>().state is TripUpdatingState,
+    false => context.read<CreateTripBloc>().state is TripCreatingState,
+  };
+
   void _save() {
+    if (_isSaving) return;
+    if (_tripPhoto.state.isBusy || _catches.any((c) => c.photos.state.isBusy)) {
+      showNotice(context, AppStrings.waitForPhotos, kind: NoticeKind.info);
+      return;
+    }
     setState(() => _showErrors = true);
     final fieldsValid = _formKey.currentState!.validate();
     final catchesValid = _catches.every((c) => c.isBlank || c.species != null);
@@ -142,8 +243,8 @@ class _TripFormScreenState extends State<TripFormScreen> {
     }
 
     final trip = Trip(
-      // Editing keeps the id, so the bloc replaces the stored trip.
-      id: widget.trip?.id ?? 'trip-${DateTime.now().microsecondsSinceEpoch}',
+      // Editing keeps the id; a new trip gets its id from Firestore.
+      id: widget.trip?.id ?? '',
       dateTime: _dateTime,
       waterBody: _waterBody.text.trim(),
       weather: Weather(
@@ -158,16 +259,73 @@ class _TripFormScreenState extends State<TripFormScreen> {
           if (!draft.isBlank) draft.toEntry(),
       ],
       notes: _notes.text.trim(),
+      photo: _tripPhoto.state.photo,
     );
-    context.read<TripsBloc>().add(TripSaved(trip));
-    showNotice(context, AppStrings.tripSaved);
-    Navigator.of(context).pop();
+    final original = widget.trip;
+    if (original == null) {
+      context.read<CreateTripBloc>().add(CreateTripRequested(trip));
+    } else {
+      context.read<UpdateTripBloc>().add(
+        UpdateTripRequested(original: original, updated: trip),
+      );
+    }
   }
 
   void _cancel() => Navigator.of(context).maybePop();
 
+  /// Stored: close the form. Not stored: say why and keep the input.
+  void _onSaveResult({required bool success, String? error}) {
+    if (success) {
+      _saved = true;
+      showNotice(
+        context,
+        _isEditing ? AppStrings.tripUpdated : AppStrings.tripSaved,
+      );
+      Navigator.of(context).pop();
+    } else if (error != null) {
+      showNotice(context, error, kind: NoticeKind.error);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final saving = _isEditing
+        ? context.watch<UpdateTripBloc>().state is TripUpdatingState
+        : context.watch<CreateTripBloc>().state is TripCreatingState;
+
+    Widget page = _buildPage(context, saving: saving);
+    // Windows (Fluent): Ctrl+S saves (LR2 keyboard shortcuts).
+    if (PlatformStyle.isFluent) {
+      page = CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.keyS, control: true): _save,
+        },
+        child: Focus(autofocus: true, child: page),
+      );
+    }
+
+    return MultiBlocListener(
+      listeners: [
+        if (_isEditing)
+          BlocListener<UpdateTripBloc, UpdateTripState>(
+            listener: (context, state) => _onSaveResult(
+              success: state is TripUpdateSuccessState,
+              error: state is TripUpdateErrorState ? state.message : null,
+            ),
+          )
+        else
+          BlocListener<CreateTripBloc, CreateTripState>(
+            listener: (context, state) => _onSaveResult(
+              success: state is TripCreateSuccessState,
+              error: state is TripCreateErrorState ? state.message : null,
+            ),
+          ),
+      ],
+      child: page,
+    );
+  }
+
+  Widget _buildPage(BuildContext context, {required bool saving}) {
     final title = _isEditing ? AppStrings.editTrip : AppStrings.addTrip;
 
     return AppPage(
@@ -188,7 +346,11 @@ class _TripFormScreenState extends State<TripFormScreen> {
           onPressed: _cancel,
         ),
       ],
-      materialBottomBar: _MaterialFormBar(onCancel: _cancel, onSave: _save),
+      materialBottomBar: _MaterialFormBar(
+        onCancel: _cancel,
+        onSave: _save,
+        saving: saving,
+      ),
       body: LayoutBuilder(
         builder: (context, constraints) {
           final twoColumns = constraints.maxWidth >= Breakpoints.twoColumns;
@@ -237,7 +399,11 @@ class _TripFormScreenState extends State<TripFormScreen> {
                     else
                       _column([...main.take(3), catchSection, main.last]),
                     if (isFluent)
-                      _FluentFormBar(onCancel: _cancel, onSave: _save),
+                      _FluentFormBar(
+                        onCancel: _cancel,
+                        onSave: _save,
+                        saving: saving,
+                      ),
                   ],
                 ),
               ),
@@ -291,9 +457,30 @@ class _TripFormScreenState extends State<TripFormScreen> {
       prefixIcon: AppIcons.waterBody,
       textInputAction: TextInputAction.next,
       validator: Validators.waterBody,
-      suggestions: MockData.waterBodySuggestions,
+      // Places of the user's own earlier trips ("Sh" → "Shatsk Pond").
+      suggestions: context.read<TripsBloc>().state.waterBodies,
     ),
+    const SizedBox(height: AppSpacing.m),
+    Text(AppStrings.tripPhoto, style: AppTextStyles.label(context)),
+    const SizedBox(height: AppSpacing.s),
+    _photoSlotView(_tripPhoto, addLabel: AppStrings.addTripPhoto),
   ];
+
+  /// A photo slot of the form, rebuilding the form when its photo changes
+  /// and telling the photo sync about photos queued offline.
+  Widget _photoSlotView(PhotoUploadBloc bloc, {String? addLabel}) =>
+      BlocProvider.value(
+        value: bloc,
+        child: BlocListener<PhotoUploadBloc, PhotoUploadState>(
+          listener: (context, state) {
+            setState(() {});
+            if (state is PhotoUploaded && state.photo.isPending) {
+              context.read<PhotoSyncBloc>().add(const PhotoSyncRequested());
+            }
+          },
+          child: PhotoSlot(addLabel: addLabel),
+        ),
+      );
 
   List<Widget> _weatherFields() {
     return [
@@ -332,7 +519,7 @@ class _TripFormScreenState extends State<TripFormScreen> {
               ? AppStrings.windDirection
               : AppStrings.direction,
           placeholder: AppStrings.select,
-          options: MockData.windDirections,
+          options: Weather.compassPoints,
           value: _windDirection,
           onChanged: (value) => setState(() => _windDirection = value),
         ),
@@ -380,7 +567,7 @@ class _TripFormScreenState extends State<TripFormScreen> {
   ];
 
   Widget _catchSection() {
-    void addCatch() => setState(() => _catches.add(_CatchDraft()));
+    void addCatch() => setState(() => _catches.add(_newDraft()));
     final isFluent = PlatformStyle.isFluent;
     // Mockup: in the section header on Windows, a full-width button under
     // the catches on Android.
@@ -406,7 +593,11 @@ class _TripFormScreenState extends State<TripFormScreen> {
             draft: _catches[i],
             showErrors: _showErrors,
             onChanged: () => setState(() {}),
-            onRemove: () => setState(() => _catches.removeAt(i)),
+            onRemove: () => setState(() {
+              // A photo uploaded for this row is not needed anymore; a
+              // saved one is deleted by UpdateTripBloc after saving.
+              _catches.removeAt(i).photos.close(discardDraft: true);
+            }),
           ),
           const SizedBox(height: AppSpacing.sm),
         ],
@@ -447,6 +638,14 @@ class _CatchEditor extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Firestore list (or its copy on the device); a species saved earlier
+    // stays selectable even if the list hasn't loaded.
+    final loaded = context.select((SpeciesBloc bloc) => bloc.state.species);
+    final current = draft.species;
+    final species = [
+      ...loaded,
+      if (current != null && !loaded.contains(current)) current,
+    ];
     return AppCard(
       padding: const EdgeInsets.all(AppSpacing.sm),
       child: Column(
@@ -469,8 +668,10 @@ class _CatchEditor extends StatelessWidget {
           ),
           AppSelectField(
             label: AppStrings.species,
-            placeholder: AppStrings.selectSpecies,
-            options: MockData.species,
+            placeholder: species.isEmpty
+                ? AppStrings.speciesOffline
+                : AppStrings.selectSpecies,
+            options: species,
             value: draft.species,
             errorText: showErrors && !draft.isBlank && draft.species == null
                 ? AppStrings.speciesRequired
@@ -517,7 +718,22 @@ class _CatchEditor extends StatelessWidget {
             ],
           ),
           const SizedBox(height: AppSpacing.sm),
-          const PhotoDropZone(),
+          BlocProvider.value(
+            value: draft.photos,
+            // Rebuild the form when the photo changes (a row with only a
+            // photo is not blank anymore).
+            child: BlocListener<PhotoUploadBloc, PhotoUploadState>(
+              listener: (context, state) {
+                onChanged();
+                // Offline: the photo joined the upload queue — let the
+                // sync badge know now, not on the next periodic check.
+                if (state is PhotoUploaded && state.photo.isPending) {
+                  context.read<PhotoSyncBloc>().add(const PhotoSyncRequested());
+                }
+              },
+              child: const PhotoSlot(),
+            ),
+          ),
         ],
       ),
     );
@@ -527,10 +743,15 @@ class _CatchEditor extends StatelessWidget {
 /// Windows form actions repeated at the end of the form (mockup), so they
 /// are at hand after scrolling down: Cancel / Save on the right.
 class _FluentFormBar extends StatelessWidget {
-  const _FluentFormBar({required this.onCancel, required this.onSave});
+  const _FluentFormBar({
+    required this.onCancel,
+    required this.onSave,
+    required this.saving,
+  });
 
   final VoidCallback onCancel;
   final VoidCallback onSave;
+  final bool saving;
 
   @override
   Widget build(BuildContext context) {
@@ -555,6 +776,7 @@ class _FluentFormBar extends StatelessWidget {
               child: AppButton(
                 label: AppStrings.save,
                 expand: true,
+                loading: saving,
                 onPressed: onSave,
               ),
             ),
@@ -567,10 +789,15 @@ class _FluentFormBar extends StatelessWidget {
 
 /// Android form actions pinned to the bottom: Cancel / Save.
 class _MaterialFormBar extends StatelessWidget {
-  const _MaterialFormBar({required this.onCancel, required this.onSave});
+  const _MaterialFormBar({
+    required this.onCancel,
+    required this.onSave,
+    required this.saving,
+  });
 
   final VoidCallback onCancel;
   final VoidCallback onSave;
+  final bool saving;
 
   @override
   Widget build(BuildContext context) {
@@ -592,7 +819,11 @@ class _MaterialFormBar extends StatelessWidget {
             ),
             const SizedBox(width: AppSpacing.sm),
             Expanded(
-              child: AppButton(label: AppStrings.save, onPressed: onSave),
+              child: AppButton(
+                label: AppStrings.save,
+                loading: saving,
+                onPressed: onSave,
+              ),
             ),
           ],
         ),

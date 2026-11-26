@@ -34,6 +34,18 @@ abstract final class Validators {
   static double? parseDecimal(String? value) =>
       double.tryParse((value ?? '').trim().replaceAll(',', '.'));
 
+  /// Optional phone: empty, or 7–15 digits with an optional leading "+"
+  /// (spaces, dashes and brackets allowed between them).
+  static String? phone(String? value) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) return null;
+    if (!RegExp(r'^\+?[\d\s\-()]+$').hasMatch(text)) {
+      return AppStrings.phoneInvalid;
+    }
+    final digits = text.replaceAll(RegExp(r'\D'), '').length;
+    return digits >= 7 && digits <= 15 ? null : AppStrings.phoneInvalid;
+  }
+
   static const maxWaterBodyLength = 60;
 
   static String? waterBody(String? value) {

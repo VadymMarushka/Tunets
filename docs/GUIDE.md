@@ -56,7 +56,7 @@ if (... // Android (Material 3) only
 
 ```
 lib/
-├── main.dart                 точка входу: Firebase, сервіси, SharedPreferences, обробники помилок
+├── main.dart                 точка входу: Firebase (+ офлайн-кеш Firestore), Supabase, сервіси, обробники помилок
 ├── firebase_options.dart     згенеровано `flutterfire configure` (не редагувати)
 ├── app/                      «каркас» застосунку
 │   ├── tunets_app.dart       MaterialApp або FluentApp + теми (режим теми з ThemeBloc)
@@ -67,22 +67,29 @@ lib/
 │   └── app_routes.dart       переходи між екранами (push / pop)
 ├── core/                     усе спільне, не прив'язане до конкретного екрана
 │   ├── platform/             PlatformStyle (яка платформа) + Breakpoints (ширини)
-│   ├── services/             аналітика і звіти про помилки (Firebase / аналоги)
+│   ├── services/             аналітика, звіти про помилки, PhotoCache (фото на диску)
 │   ├── strings/              усі тексти інтерфейсу (англійською)
 │   ├── theme/                кольори, відступи, шрифти, іконки, теми
-│   ├── utils/                форматування дат і ваги, валідація полів
+│   ├── utils/                форматування, валідація полів, PhotoProcessor (стиснення фото)
 │   └── widgets/              спільні віджети (вимога методички, п. 5)
+│       └── fluent/           виправлені копії пікерів дати й часу з fluent_ui (ЛР6)
 ├── data/                     дані
-│   ├── models/               Trip, Weather, CatchEntry (+ toJson/fromJson), UserProfile
-│   ├── repositories/         AuthRepository (Firebase Auth), TripsRepository (JSON-файл),
-│   │                         SettingsRepository (SharedPreferences), AuthFailure
-│   └── mock/                 демо-виїзди (стартові дані нового користувача) і довідники
+│   ├── models/               Trip, Weather, CatchEntry, StoredPhoto, UserProfile
+│   │                         (toJson/fromJson для файлу, toFirestore/fromFirestore)
+│   └── repositories/         Auth (Firebase Auth), Trips / Profile / Species (Firestore),
+│                             PhotoStorage (Supabase + офлайн-черга), Settings (SharedPreferences)
 └── features/                 екрани, згруповані за функціями; у кожного свій bloc/
     ├── auth/                 S-1, S-2, S-3 + bloc/AuthFormBloc
     ├── home/                 S-4
-    ├── trips/                S-5, S-6, S-7 + bloc/TripsBloc
+    ├── trips/                S-5, S-6, S-7 + bloc/: TripsBloc, CreateTripBloc,
+    │                         UpdateTripBloc, SpeciesBloc
+    ├── photos/               bloc/: PhotoUploadBloc (одне фото), PhotoSyncBloc (офлайн-черга)
     └── profile/              S-8 + bloc/ProfileBloc
 ```
+
+У `test/` лежать фейкові репозиторії ([fakes.dart](../test/fakes.dart)) і демо-дані
+([mock_data.dart](../test/mock_data.dart)) — у самому застосунку захардкоджених даних
+немає (з ЛР6).
 
 ---
 
@@ -108,7 +115,8 @@ lib/
   `context.select(...isLoading)` блокує поля і показує індикатор у кнопці,
   `BlocListener` показує помилку (`showNotice`) або після успіху робить
   `returnToRoot()`. Далі екран змінює `AuthGate` (див. розділ 5).
-* **home_screen** — привітання, бейдж `Synced`, останні 3 виїзди з `TripsBloc`
+* **home_screen** — привітання, бейдж синхронізації `TripsSyncBadge` (Synced /
+  Not synced yet / Offline), останні 3 виїзди з `TripsBloc`
   (`BlocBuilder`: індикатор / порожній стан / список). На широкому вікні справа
   `_SummaryCard` (статистика за поточний місяць). Ім'я і фото — `context.currentUser`;
   тап по аватару відкриває вкладку Profile.
@@ -118,15 +126,26 @@ lib/
   окремою сторінкою). На широкому — **master–detail**: список зліва, деталі справа.
 * **trip_details_screen** — `TripDetailsScreen(tripId)` бере сам виїзд із `TripsBloc`
   (`context.select`), тому після редагування одразу показує нову версію.
-  `TripDetailsView` — сам вміст (його ж показує права панель у master–detail).
-  `confirmDeleteTrip(context, trip)` — діалог і подія `TripDeleted`.
-* **trip_form_screen** — створення/редагування. Поки форма відкрита, значення живуть
-  у `_TripFormScreenState` (контролери, `_CatchDraft`). «Save» валідує поля (числа —
-  `Validators`), збирає `Trip` і надсилає `TripSaved`. Порожній рядок улову
-  (без виду і ваги) ігнорується. Кнопки: на Android — знизу, на Windows — у заголовку.
-* **profile_screen** — свій `ProfileBloc` (`ProfileStarted` завантажує користувача,
-  поки що — індикатор). Секції: `_PersonalInfoSection` (ім'я, фото через
-  `showProfilePhotoPicker`, телефон — заглушка до Firestore), `_ChangePasswordSection`,
+  `TripDetailsView` — сам вміст (його ж показує права панель у master–detail):
+  угорі фото виїзду (`Trip.coverPhoto`: власне фото, інакше перше фото улову),
+  мініатюри улову відкриваються на весь екран (`showPhotoViewer`).
+  `confirmDeleteTrip(context, trip)` — діалог і подія `TripDeleted(trip)` (видаляє й фото).
+  Android: кнопка Share ([trip_share.dart](../lib/features/trips/trip_share.dart),
+  `share_plus`, текст + перше фото). Windows: Del — видалити, Ctrl+E — редагувати.
+* **trip_form_screen** — створення/редагування. `TripFormScreen` створює
+  `CreateTripBloc` (новий виїзд) або `UpdateTripBloc` (редагування); значення полів
+  живуть у `_TripFormState` (контролери, `_CatchDraft`). У кожного фото — фото
+  виїзду і фото кожного рядка улову — свій `PhotoUploadBloc` і віджет `PhotoSlot`.
+  «Save» валідує поля, чекає, поки завантажаться фото, збирає `Trip` і надсилає
+  `CreateTripRequested` / `UpdateTripRequested`; форма закривається лише після
+  стану успіху. Вийшли без збереження — завантажені тут фото видаляються.
+  Види риби — з `SpeciesBloc`, підказки водойм — водойми власних виїздів.
+  Порожній рядок улову ігнорується. Windows: Ctrl+S — зберегти.
+* **profile_screen** — свій `ProfileBloc` (`ProfileStarted` поєднує акаунт Firebase
+  Auth з документом `users/{uid}` у Firestore і стежить за ним). Секції:
+  `_PersonalInfoSection` (ім'я, телефон, фото: `showProfilePhotoPicker` →
+  `PhotoUploadBloc` → `ProfilePhotoChanged`; на Windows фото можна перетягнути на
+  аватар), `_ChangePasswordSection`,
   `_AppearanceSection` (System / Light / Dark → `ThemeBloc`) і `_DiagnosticsSection`
   (тестова помилка / збій для Crashlytics / Sentry). Результат кожного запиту —
   `ProfileResult`, його показує один `BlocListener`. Кнопка виходу — в заголовку.
@@ -144,16 +163,18 @@ lib/
 | `PasswordField` | [password_field.dart](../lib/core/widgets/password_field.dart) | `TextField` + кнопка «око» | `fl.PasswordBox` | вхід, реєстрація, профіль (теж `FormField`) |
 | `AppButton` (`primary/secondary/text/danger`), `AppIconButton` | [app_button.dart](../lib/core/widgets/app_button.dart) | `FilledButton` / `OutlinedButton` / `TextButton` | `fl.FilledButton` / `fl.Button` / `fl.HyperlinkButton` | всюди; `loading: true` — індикатор і неактивна кнопка |
 | `AppProgressIndicator` | [progress.dart](../lib/core/widgets/progress.dart) | `CircularProgressIndicator` | `fl.ProgressRing` | кнопки, заставка |
-| `showProfilePhotoPicker` | [avatar_picker.dart](../lib/core/widgets/avatar_picker.dart) | нижня шторка Camera / Gallery / Remove photo | `fl.ContentDialog` із зоною «Drag an image here» | «Change photo» у профілі, як у макеті; завантаження власних фото — з хмарним сховищем, зараз працює лише видалення |
+| `showProfilePhotoPicker` | [avatar_picker.dart](../lib/core/widgets/avatar_picker.dart) | нижня шторка Camera / Gallery / Remove photo | `fl.ContentDialog` із зоною «Drag an image here» і попереднім переглядом | «Change photo» у профілі; повертає `NewProfilePhoto(bytes)` або `RemoveProfilePhoto` |
 | `AppCard` | [app_card.dart](../lib/core/widgets/app_card.dart) | Material `Card` з ripple | шар з рамкою, hover і фокус | картки, секції |
 | `AppSelectField` | [app_pickers.dart](../lib/core/widgets/app_pickers.dart) | `DropdownButtonFormField` | `fl.ComboBox` | водойма, вид риби, вітер |
-| `AppDateField`, `AppTimeField` | [app_pickers.dart](../lib/core/widgets/app_pickers.dart) | системні `showDatePicker` / `showTimePicker` | `fl.DatePicker` / `fl.TimePicker` | форма виїзду |
+| `AppDateField`, `AppTimeField` | [app_pickers.dart](../lib/core/widgets/app_pickers.dart) | системні `showDatePicker` / `showTimePicker` | `DatePicker` / `TimePicker` з [fluent/](../lib/core/widgets/fluent) — копії з `fluent_ui` 4.17.0 з однаковими ✓/✕ і поп-апом по центру поля | форма виїзду |
 | `FilterBar`, `AppSearchField` | [filter_bar.dart](../lib/core/widgets/filter_bar.dart) | `FilterChip`, `SearchBar` | `fl.ToggleButton`, `fl.TextBox` | список виїздів |
-| `showConfirmDialog`, `showNotice`, `showPhotoSourcePicker` | [dialogs.dart](../lib/core/widgets/dialogs.dart) | `AlertDialog`, `SnackBar`, bottom sheet | `fl.ContentDialog`, `fl.InfoBar` | видалення, «збережено», фото |
+| `showConfirmDialog`, `showNotice` | [dialogs.dart](../lib/core/widgets/dialogs.dart) | `AlertDialog`, `SnackBar` | `fl.ContentDialog`, `fl.InfoBar` | видалення, «збережено» |
+| `choosePhoto`, `pickPhoto`, `PhotoDropTarget` | [photo_pickers.dart](../lib/core/widgets/photo_pickers.dart) | шторка «камера / галерея» → `image_picker` | системний діалог файлу; перетягування з Провідника (`desktop_drop`) | усі місця для фото |
 | `FluentNoticeStack` | [notice_stack.dart](../lib/core/widgets/notice_stack.dart) | — (на Android один `SnackBar`) | стовпчик до 3 `fl.InfoBar` знизу справа | викликається з `showNotice` |
-| `PhotoDropZone` | [photo_drop_zone.dart](../lib/core/widgets/photo_drop_zone.dart) | плитка «Add photo» | зона «Drag a photo here» | улов у формі |
+| `PhotoSlot` | [photo_slot.dart](../lib/core/widgets/photo_slot.dart) | кнопка «Add photo» | зона «Drag a photo here» | фото виїзду й улову у формі; стани з `PhotoUploadBloc`: порожньо / прогрес / мініатюра з Replace і Remove / помилка з Retry / «Saved on this device» |
+| `CachedPhoto`, `showPhotoViewer` | [cached_photo.dart](../lib/core/widgets/cached_photo.dart), [photo_viewer.dart](../lib/core/widgets/photo_viewer.dart) | спільні | спільні | будь-яке фото з хмари: з диска через `PhotoCache` (працює офлайн); перегляд на весь екран |
 | `TripCard` | [trip_card.dart](../lib/core/widgets/trip_card.dart) | спільний | спільний | головний, список |
-| `InfoChip`, `WeatherChips`, `SyncBadge` | [info_chips.dart](../lib/core/widgets/info_chips.dart) | спільні | спільні | картки, деталі |
+| `InfoChip`, `WeatherChips`, `SyncBadge` | [info_chips.dart](../lib/core/widgets/info_chips.dart) | спільні | спільні | картки, деталі; `SyncBadge(status)` — Synced / Not synced yet / Offline |
 | `StatRow`, `StatCard` | [stat_tile.dart](../lib/core/widgets/stat_tile.dart) | спільні | спільні | Summary, погода |
 | `SectionHeader`, `EmptyState`, `AppDivider` | [section_header.dart](../lib/core/widgets/section_header.dart) | спільні | спільні | заголовки, порожні списки |
 | `AppLogo`, `FishMark`, `FishIcon`, `UserAvatar`, `FishThumbnail`, `TripPhoto` | [brand.dart](../lib/core/widgets/brand.dart) | спільні | спільні | лого (рибка на гачку), іконка рибки для уловів, аватар, мініатюри |
@@ -240,20 +261,26 @@ lib/
 |---|---|---|---|
 | [`AuthBloc`](../lib/app/bloc/auth_bloc.dart) | над застосунком | `AuthSubscriptionRequested` (стежить за `userChanges()` через `emit.forEach`), `AuthSignOutRequested` → `AuthState{unknown/authenticated/unauthenticated, user}` | `AuthGate`, `context.currentUser` (Home, панель, профіль) |
 | [`ThemeBloc`](../lib/app/bloc/theme_bloc.dart) | над застосунком | `ThemeModeChanged(mode)` → `ThemeState{mode}`; стартове значення і збереження — `SettingsRepository` | `TunetsApp` (`themeMode`), Profile → Appearance |
-| [`TripsBloc`](../lib/features/trips/bloc/trips_bloc.dart) | над застосунком | `TripsUserChanged(uid)`, `TripsRequested`, `TripSaved(trip)`, `TripDeleted(id)` → `TripsState{initial/loading/success/failure, trips (новіші першими), error}` | Home, Trips, деталі, форма |
+| [`TripsBloc`](../lib/features/trips/bloc/trips_bloc.dart) | над застосунком | `TripsUserChanged(uid)` / `TripsRequested` (підписка на `watchTrips` через `emit.forEach`, `restartable`), `TripDeleted(trip)` → `TripsState{initial/loading/success/failure, trips (новіші першими), error, isOffline, hasPendingWrites}` | Home, Trips, деталі, форма, бейдж |
+| [`SpeciesBloc`](../lib/features/trips/bloc/species_bloc.dart) | над застосунком | `SpeciesRequested` → `SpeciesState{species, isLoading}` | рядки улову у формі |
+| [`PhotoSyncBloc`](../lib/features/photos/bloc/photo_sync_bloc.dart) | над застосунком | `PhotoSyncUserChanged(uid)`, `PhotoSyncRequested` (мережа повернулась / таймер раз на хвилину) → `PhotoSyncState{waiting, isSyncing}` | бейдж синхронізації |
+| [`CreateTripBloc`](../lib/features/trips/bloc/create_trip_bloc.dart) | у формі нового виїзду | `CreateTripRequested(trip)` → `TripCreateInitialState` / `TripCreatingState` / `TripCreateSuccessState(trip)` / `TripCreateErrorState(message)` | форма |
+| [`UpdateTripBloc`](../lib/features/trips/bloc/update_trip_bloc.dart) | у формі редагування | `UpdateTripRequested(original, updated)` → `TripUpdatingState` / `TripUpdateSuccessState` / `TripUpdateErrorState`; після успіху видаляє прибрані фото | форма |
+| [`PhotoUploadBloc`](../lib/features/photos/bloc/photo_upload_bloc.dart) | на кожне фото (форма, профіль) | `PhotoPicked(bytes)`, `PhotoUploadRetried`, `PhotoRemoved` → `PhotoEmpty` / `PhotoProcessing` / `PhotoUploading` / `PhotoUploaded(photo)` / `PhotoUploadFailure(message, canRetry)`; `close(discardDraft: true)` прибирає незбережені фото | `PhotoSlot`, профіль |
 | [`AuthFormBloc`](../lib/features/auth/bloc/auth_form_bloc.dart) | у кожному з S-1/S-2/S-3 | `SignInSubmitted`, `RegisterSubmitted`, `PasswordResetRequested` → `AuthFormState{initial/loading/success/failure, message}` | ці екрани |
-| [`ProfileBloc`](../lib/features/profile/bloc/profile_bloc.dart) | у `ProfileScreen` | `ProfileStarted`, `ProfileNameSaved`, `ProfilePhotoChanged`, `ProfilePasswordChangeRequested` → `ProfileState{user, action, result}` | секції профілю |
+| [`ProfileBloc`](../lib/features/profile/bloc/profile_bloc.dart) | у `ProfileScreen` | `ProfileStarted` (акаунт + `users/{uid}` наживо), `ProfileSaved(name, phone)`, `ProfilePhotoChanged(photo?)`, `ProfilePasswordChangeRequested` → `ProfileState{user, action, result}` | секції профілю |
 
 **Де що лежить** — [app_providers.dart](../lib/app/app_providers.dart):
 `MultiRepositoryProvider` (репозиторії й сервіси, `context.read<AuthRepository>()`) →
-`MultiBlocProvider` (три глобальні блоки) → `_SessionSync` → `TunetsApp`.
+`MultiBlocProvider` (глобальні блоки: Auth, Theme, Trips, Species, PhotoSync) → `_SessionSync` → `TunetsApp`.
 Глобальні блоки стоять **над** `MaterialApp`/`FluentApp`, бо форма виїзду
 (`pushFullScreen` на Android) і діалоги відкриваються в кореневому `Navigator`,
 який є **сусідом** `AuthGate`, а не нащадком — блок нижче вони б не побачили.
 
-`_SessionSync` — `BlocListener<AuthBloc>`: при зміні uid надсилає
-`TripsUserChanged(uid)` (завантажити виїзди цього користувача, при виході — очистити)
-і передає uid у звіти про помилки.
+`_SessionSync` — два слухачі. `AuthBloc`: при зміні uid — `TripsUserChanged(uid)`,
+`PhotoSyncUserChanged(uid)`, `SpeciesRequested` і uid у звіти про помилки.
+`TripsBloc`: коли `isOffline` змінюється з true на false (Firestore знову бачить
+сервер — мережа повернулась), запускає `PhotoSyncRequested` і оновлює види риби.
 
 **Ефемерний стан** лишається в `setState`: пошук і фільтр списку, вибраний виїзд,
 значення відкритої форми, «посилання надіслано на …».
@@ -261,7 +288,7 @@ lib/
 Як користуватися у віджетах:
 
 ```dart
-context.read<TripsBloc>().add(TripSaved(trip));          // надіслати подію
+context.read<CreateTripBloc>().add(CreateTripRequested(trip)); // надіслати подію
 BlocBuilder<TripsBloc, TripsState>(builder: ...)          // перебудова за станом
 context.select((TripsBloc b) => b.state.byId(id))         // лише потрібна частина
 BlocListener<ProfileBloc, ProfileState>(listener: ...)    // одноразова дія (повідомлення)
@@ -269,32 +296,70 @@ BlocListener<ProfileBloc, ProfileState>(listener: ...)    // одноразов�
 
 ---
 
-## 8. Дані й локальне сховище
+## 8. Дані: Cloud Firestore, фото й офлайн (ЛР6)
 
-* [data/models](../lib/data/models) — прості класи: `Trip` (виїзд), `Weather`,
-  `CatchEntry` (один вид улову) з `toJson` / `fromJson`; `UserProfile` (uid, ім'я,
-  email, фото; порівнюється за значенням).
-* [data/repositories/trips_repository.dart](../lib/data/repositories/trips_repository.dart) —
-  інтерфейс `TripsRepository` і `LocalTripsRepository`: виїзди кожного користувача
-  в JSON-файлі `<app support>/trips_<uid>.json` (`path_provider`: на Windows —
-  `%APPDATA%\com.example\Tunets`, на Android — внутрішня пам'ять застосунку).
-  Новий користувач отримує демо-виїзди з `MockData`. Записи йдуть по черзі, кеш у
-  пам'яті; помилки — `TripsFailure`. У наступній ЛР можна додати
-  `FirestoreTripsRepository` з тим самим інтерфейсом — блоки й екрани не зміняться.
-* [data/repositories/settings_repository.dart](../lib/data/repositories/settings_repository.dart) —
-  налаштування в `SharedPreferences` (ключ `theme_mode`: `system/light/dark`).
-  `SharedPreferences.getInstance()` викликається в `main` до `runApp`, тому вибрана
-  тема є вже з першого кадру.
-* [data/repositories/auth_repository.dart](../lib/data/repositories/auth_repository.dart) —
-  інтерфейс `AuthRepository` і реалізація `FirebaseAuthRepository`. Блоки знають
-  лише інтерфейси; у тестах підставляються `FakeAuthRepository`,
-  `FakeTripsRepository` ([test/fakes.dart](../test/fakes.dart)).
-* [data/repositories/auth_failure.dart](../lib/data/repositories/auth_failure.dart) —
-  коди помилок Firebase → зрозумілі повідомлення. Firebase SDK для Windows повертає
-  частину помилок сервера (напр. неправильний пароль) як `unknown-error`, тому код
-  додатково шукається в тексті повідомлення.
-* [data/mock/mock_data.dart](../lib/data/mock/mock_data.dart) — 4 демо-виїзди
-  (стартові дані нового користувача) і довідники: водойми, види риби, напрямки вітру.
+**Firestore** (проєкт `tunets-ca0c8`, база `(default)`, Європа):
+
+```
+users/{uid}                  name, email, phone, photoUrl, photoPath, createdAt, updatedAt
+users/{uid}/trips/{tripId}   dateTime (Timestamp), waterBody, weather{temperatureC,
+                             pressureHpa, windDirection, windSpeed}, tackle[],
+                             catches[{species, weightKg, count, photoUrl?, photoPath?}],
+                             notes, photoUrl?, photoPath?, createdAt, updatedAt
+species/{id}                 name, order       (довідник, лише читання; заповнюється в консолі)
+```
+
+Правила — [firestore.rules](../firestore.rules) (вставити в Firebase Console →
+Firestore → Rules → Publish): свої `users/{uid}` і `trips` бачить і змінює лише
+власник, поля перевіряються (типи, довжини); `species` — читання для всіх, хто увійшов.
+
+* [data/models](../lib/data/models) — `Trip` (`toFirestore` / `fromFirestore`, а також
+  `toJson` / `fromJson` для файлу), `CatchEntry`, `Weather` (`compassPoints` для поля
+  вітру), `StoredPhoto{url, path}` (фото в хмарі; `StoredPhoto.pending(path)` — фото,
+  що чекає на пристрої), `UserProfile`.
+* [trips_repository.dart](../lib/data/repositories/trips_repository.dart) —
+  `TripsRepository`: `watchTrips(uid)` → `Stream<TripsSnapshot>` (список +
+  `isFromCache`, `hasPendingWrites`), `addTrip`, `updateTrip`, `deleteTrip`,
+  `replacePhoto`. `FirestoreTripsRepository` — основна реалізація;
+  `LocalTripsRepository` (JSON-файл з ЛР5) лишилась як офлайн-варіант і для тестів.
+  **Важливо:** Future запису Firestore завершується лише після відповіді сервера, а
+  без мережі — ніколи, тому репозиторій запис не чекає (`_write`): зміна одразу є в
+  локальній копії, помилку сервера отримує `onSyncError` → звіт про помилки.
+* [profile_repository.dart](../lib/data/repositories/profile_repository.dart) —
+  документ `users/{uid}`: телефон і фото (ім'я та email дублюються з Firebase Auth).
+* [species_repository.dart](../lib/data/repositories/species_repository.dart) —
+  `CachedSpeciesRepository`: колекція `species` + копія `species.json` на пристрої;
+  офлайн без копії — порожній список і підказка у формі.
+* **Фото** — Supabase Storage, публічний bucket `photos`, шляхи
+  `users/<uid>/(catches|profile|trips)/<мс>.jpg`. Bucket і політики —
+  [supabase/storage_policies.sql](../supabase/storage_policies.sql) (SQL Editor; можна
+  запускати повторно). Ключ — публічний *publishable key*, доступ обмежують політики.
+  * [photo_storage_repository.dart](../lib/data/repositories/photo_storage_repository.dart) —
+    `SupabasePhotoStorageRepository.put(path, bytes)`: повторне завантаження того ж
+    шляху не помилка; тайм-аут 25 с; `StorageFailure.isOffline` — немає мережі.
+  * [offline_photo_storage.dart](../lib/data/repositories/offline_photo_storage.dart) —
+    `OfflineFirstPhotoStorage`: без мережі фото пишеться в
+    `<app support>/pending_photos/<той самий шлях>`, а запис отримує
+    `pending:<шлях>`. `PhotoSyncBloc` потім вивантажує чергу й підміняє посилання
+    (`replacePhoto` у виїздах і профілі). Чернетки, які нікуди не потрапили, видаляє
+    через добу.
+  * [photo_processor.dart](../lib/core/utils/photo_processor.dart) — перевірка
+    (JPEG/PNG, до 5 МБ) і стиснення до 1600 px, JPEG 85 % (в ізоляті).
+  * [photo_cache.dart](../lib/core/services/photo_cache.dart) — фото з хмари на диску
+    (`photo_cache/<sha1 URL>.jpg`, завантаження через `dio`); `pending:`-фото — з черги.
+* **Офлайн-режим Firestore** вмикається в [main.dart](../lib/main.dart)
+  (`persistenceEnabled`, кеш без обмеження) до першого запиту: списки відкриваються
+  з копії на пристрої, зміни офлайн стають у чергу й надсилаються самі.
+* [settings_repository.dart](../lib/data/repositories/settings_repository.dart) —
+  тема в `SharedPreferences` (ключ `theme_mode`).
+* [auth_repository.dart](../lib/data/repositories/auth_repository.dart),
+  [auth_failure.dart](../lib/data/repositories/auth_failure.dart) — як у ЛР4.
+
+Блоки знають лише інтерфейси; у тестах — фейки з [test/fakes.dart](../test/fakes.dart)
+і `fake_cloud_firestore`.
+
+**Погода** вводиться вручну. Автозаповнення через Open-Meteo (dio) було в ЛР6, але
+прибране: геокодер не знає більшості водойм, а на рибалці зазвичай немає мережі.
 
 ---
 
@@ -303,6 +368,8 @@ BlocListener<ProfileBloc, ProfileState>(listener: ...)    // одноразов�
 | Функція | Android | Windows | Код |
 |---|---|---|---|
 | Вхід / реєстрація | Firebase Auth | Firebase Auth | [auth_repository.dart](../lib/data/repositories/auth_repository.dart) |
+| Дані (ЛР6) | Cloud Firestore | Cloud Firestore | [trips_repository.dart](../lib/data/repositories/trips_repository.dart), [profile_repository.dart](../lib/data/repositories/profile_repository.dart) |
+| Фото (ЛР6) | Supabase Storage | Supabase Storage | [photo_storage_repository.dart](../lib/data/repositories/photo_storage_repository.dart) |
 | Аналітика | Firebase Analytics | Aptabase | [analytics_service.dart](../lib/core/services/analytics_service.dart) |
 | Звіти про помилки | Firebase Crashlytics | Sentry | [crash_reporter.dart](../lib/core/services/crash_reporter.dart) |
 
@@ -322,9 +389,12 @@ context.read<CrashReporter>().recordError(error, stack, reason: 'sign_in');
 * **Переналаштування** (новий сервіс Firebase чи платформа):
   `flutterfire configure --platforms=android,windows` — оновить
   `lib/firebase_options.dart`, `android/app/google-services.json`, `firebase.json`.
-* **Ключі Windows-сервісів** (Sentry DSN, Aptabase App Key) лежать у `env.json` у
-  корені проєкту. Файл **не в git**; шаблон — [env.example.json](../env.example.json).
-  Без нього застосунок працює, але аналітика й звіти на Windows вимкнені.
+* **Ключі** (Sentry DSN, Aptabase App Key, `SUPABASE_URL`, `SUPABASE_ANON_KEY`) лежать
+  у `env.json` у корені проєкту. Файл **не в git**; шаблон —
+  [env.example.json](../env.example.json). Без Sentry/Aptabase застосунок працює без
+  аналітики на Windows, без Supabase — без завантаження фото («Photo storage isn't
+  configured»). `SUPABASE_URL` — адреса проєкту `https://<id>.supabase.co`; якщо
+  вставити адресу з `/rest/v1/`, застосунок сам відкине шлях.
 * **Події аналітики:** `login`, `sign_up`, `screen_view` + власні з `AnalyticsEvents`
   (`password_reset_requested`, `profile_updated`, `profile_photo_changed`,
   `password_changed`, `sign_out`). Email і паролі в події не передаються.
@@ -367,8 +437,8 @@ context.read<CrashReporter>().recordError(error, stack, reason: 'sign_in');
 
 ## 11. Запуск
 
-Перший раз: скопіювати `env.example.json` → `env.json` і вписати ключі Sentry та
-Aptabase. Для Windows-збірки з плагінами потрібен **режим розробника** Windows
+Перший раз: скопіювати `env.example.json` → `env.json` і вписати ключі Sentry,
+Aptabase і Supabase. Для Windows-збірки з плагінами потрібен **режим розробника** Windows
 (Settings → System → For developers → Developer Mode).
 
 ```bash
@@ -399,3 +469,9 @@ flutter test                                                 # тести (Fireb
 Мінімальна версія Android — 10 (minSdk 29). У `android/gradle.properties` вимкнено
 інкрементальну компіляцію Kotlin (`kotlin.incremental=false`): проєкт на диску D:,
 а кеш пакетів на C:, і кеш Kotlin через це ламається.
+
+**Збірка Windows:** перша збірка завантажує Firebase C++ SDK (~1 ГБ архів у
+`build/windows/x64`), тому без потреби не робіть `flutter clean`. Не запускайте
+`flutter test` паралельно зі збіркою — тести перегенеровують
+`windows/flutter/ephemeral`, і збірка падає з «Cannot open source file …
+cpp_client_wrapper» (просто запустити збірку ще раз).

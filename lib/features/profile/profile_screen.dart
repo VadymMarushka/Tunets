@@ -2,6 +2,7 @@
 // Blocks are marked with "Android (Material 3)" / "Windows (Fluent)" comments.
 // In `isFluent ? a : b` expressions, `a` is the Windows value, `b` the Android one.
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -11,6 +12,7 @@ import '../../app/bloc/theme_bloc.dart';
 import '../../core/platform/platform_style.dart';
 import '../../core/services/crash_reporter.dart';
 import '../../core/strings/app_strings.dart';
+import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_icons.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_styles.dart';
@@ -24,12 +26,17 @@ import '../../core/widgets/brand.dart';
 import '../../core/widgets/dialogs.dart';
 import '../../core/widgets/filter_bar.dart';
 import '../../core/widgets/password_field.dart';
+import '../../core/widgets/photo_pickers.dart';
 import '../../core/widgets/progress.dart';
 import '../../core/widgets/section_header.dart';
+import '../../data/models/user_profile.dart';
+import '../photos/bloc/photo_sync_bloc.dart';
+import '../photos/bloc/photo_upload_bloc.dart';
 import 'bloc/profile_bloc.dart';
 
 /// S-8. Profile (FR-2, FR-5): name and photo, password change, theme,
-/// sign out. The phone number is a stub until cloud sync (Firestore).
+/// sign out. The phone and the photo are kept in the cloud (Firestore,
+/// Supabase Storage) since LR6.
 ///
 /// Loading and saving the profile go through [ProfileBloc]; the theme
 /// through the app-wide [ThemeBloc] (saved on the device).
@@ -41,6 +48,9 @@ class ProfileScreen extends StatelessWidget {
     return BlocProvider(
       create: (context) => ProfileBloc(
         auth: context.read(),
+        profiles: context.read(),
+        photos: context.read(),
+        photoCache: context.read(),
         analytics: context.read(),
         crashes: context.read(),
       )..add(const ProfileStarted()),
@@ -210,41 +220,192 @@ class _PersonalInfoSectionState extends State<_PersonalInfoSection> {
     text: context.read<ProfileBloc>().state.user!.name,
   );
 
+  /// The phone comes from Firestore and may arrive a moment after the
+  /// account data; see [_onUserChanged].
+  late final _phone = TextEditingController(
+    text: context.read<ProfileBloc>().state.user!.phone ?? '',
+  );
+
+  /// Upload of a newly picked profile photo; `null` when none is running
+  /// (or its error was dismissed).
+  PhotoUploadBloc? _upload;
+
+  /// The user the fields were last built for.
+  UserProfile? _shownUser;
+
   @override
   void dispose() {
     _name.dispose();
+    _phone.dispose();
+    _upload?.close();
     super.dispose();
   }
 
   void _save() {
     if (!_formKey.currentState!.validate()) return;
-    context.read<ProfileBloc>().add(ProfileNameSaved(_name.text));
+    context.read<ProfileBloc>().add(
+      ProfileSaved(name: _name.text, phone: _phone.text),
+    );
+  }
+
+  /// Fresh data from the account / Firestore: fill the fields the user
+  /// hasn't edited (their text still equals the previous stored value).
+  void _onUserChanged(UserProfile? previous, UserProfile current) {
+    if (_name.text == (previous?.name ?? '')) _name.text = current.name;
+    if (_phone.text == (previous?.phone ?? '')) {
+      _phone.text = current.phone ?? '';
+    }
   }
 
   Future<void> _changePhoto() async {
-    final bloc = context.read<ProfileBloc>();
+    final profile = context.read<ProfileBloc>();
     final choice = await showProfilePhotoPicker(
       context,
-      hasPhoto: bloc.state.user?.photoUrl != null,
+      hasPhoto: profile.state.user?.photoUrl != null,
     );
-    // Uploading own photos comes with cloud storage; removing works now.
-    if (choice == ProfilePhotoAction.remove) {
-      bloc.add(const ProfilePhotoChanged(null));
+    if (!mounted) return;
+    switch (choice) {
+      case RemoveProfilePhoto():
+        profile.add(const ProfilePhotoChanged(null));
+      case NewProfilePhoto(:final bytes):
+        _startUpload(bytes);
+      case null:
+        break;
     }
+  }
+
+  /// Checks, shrinks and uploads the photo (PhotoUploadBloc); when it's in
+  /// the storage, ProfileBloc makes it the profile photo.
+  void _startUpload(Uint8List bytes) {
+    _upload?.close();
+    final upload = PhotoUploadBloc(
+      userId: context.read<ProfileBloc>().state.user!.uid,
+      folder: 'profile',
+      storage: context.read(),
+      cache: context.read(),
+      crashes: context.read(),
+    )..add(PhotoPicked(bytes));
+    setState(() => _upload = upload);
+  }
+
+  void _onUploadChanged(BuildContext context, PhotoUploadState state) {
+    if (state is PhotoUploaded) {
+      context.read<ProfileBloc>().add(ProfilePhotoChanged(state.photo));
+      if (state.photo.isPending) {
+        context.read<PhotoSyncBloc>().add(const PhotoSyncRequested());
+      }
+      _upload?.close();
+      setState(() => _upload = null);
+    }
+  }
+
+  void _dismissUploadError() {
+    _upload?.close();
+    setState(() => _upload = null);
+  }
+
+  /// The avatar, with a spinner over it while a new photo uploads.
+  Widget _avatar(UserProfile user, double size, PhotoUploadState? upload) {
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        UserAvatar(size: size, initial: user.initial, photoUrl: user.photoUrl),
+        if (upload != null && upload.isBusy)
+          Container(
+            width: size,
+            height: size,
+            decoration: const BoxDecoration(
+              shape: BoxShape.circle,
+              color: Colors.black45,
+            ),
+            alignment: Alignment.center,
+            child: const AppProgressIndicator(size: 28, color: Colors.white),
+          ),
+      ],
+    );
+  }
+
+  /// Error of the last photo upload with Retry (network errors) and close.
+  Widget _uploadError(PhotoUploadFailure failure) {
+    final palette = AppPalette.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.s),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: AppSpacing.s,
+        runSpacing: AppSpacing.xs,
+        children: [
+          Icon(AppIcons.error, size: 18, color: palette.error),
+          Text(
+            failure.message,
+            style: AppTextStyles.secondary(context)
+                .copyWith(color: palette.error),
+          ),
+          if (failure.canRetry)
+            AppButton.text(
+              label: AppStrings.retry,
+              icon: AppIcons.retry,
+              onPressed: () => _upload?.add(const PhotoUploadRetried()),
+            ),
+          AppButton.text(
+            label: AppStrings.cancel,
+            onPressed: _dismissUploadError,
+          ),
+        ],
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final upload = _upload;
+    if (upload == null) return _buildForm(context, null);
+    return BlocProvider.value(
+      value: upload,
+      child: BlocConsumer<PhotoUploadBloc, PhotoUploadState>(
+        listener: _onUploadChanged,
+        builder: (context, uploadState) => _buildForm(context, uploadState),
+      ),
+    );
+  }
+
+  Widget _buildForm(BuildContext context, PhotoUploadState? upload) {
     final state = context.watch<ProfileBloc>().state;
     final user = state.user!;
-    final saving = state.action == ProfileAction.savingName;
-    final changingPhoto = state.action == ProfileAction.changingPhoto;
+    final saving = state.action == ProfileAction.saving;
+    final changingPhoto =
+        state.action == ProfileAction.changingPhoto ||
+        (upload?.isBusy ?? false);
     final isFluent = PlatformStyle.isFluent;
+    // For _onUserChanged: the user before the next ProfileBloc update.
+    final previousUser = _shownUser;
+    _shownUser = user;
+    final uploadError = upload is PhotoUploadFailure
+        ? _uploadError(upload)
+        : null;
 
     final photo = isFluent
         ? Row(
             children: [
-              UserAvatar(size: 80, photoUrl: user.photoUrl),
+              // Windows: an image dragged from Explorer onto the avatar
+              // becomes the new photo ("Drop an image or browse files").
+              PhotoDropTarget(
+                enabled: !changingPhoto,
+                onDropped: _startUpload,
+                builder: (context, dragging) => DecoratedBox(
+                  position: DecorationPosition.foreground,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: dragging
+                        ? Border.all(
+                            color: AppPalette.of(context).primary,
+                            width: 3,
+                          )
+                        : null,
+                  ),
+                  child: _avatar(user, 80, upload),
+                ),
+              ),
               const SizedBox(width: AppSpacing.m),
               Expanded(
                 child: Column(
@@ -261,6 +422,7 @@ class _PersonalInfoSectionState extends State<_PersonalInfoSection> {
                       AppStrings.dropImageOrBrowse,
                       style: AppTextStyles.caption(context),
                     ),
+                    ?uploadError,
                   ],
                 ),
               ),
@@ -268,7 +430,7 @@ class _PersonalInfoSectionState extends State<_PersonalInfoSection> {
           )
         : Column(
             children: [
-              UserAvatar(size: 96, photoUrl: user.photoUrl),
+              _avatar(user, 96, upload),
               const SizedBox(height: AppSpacing.s),
               AppButton.text(
                 label: AppStrings.changePhoto,
@@ -276,58 +438,69 @@ class _PersonalInfoSectionState extends State<_PersonalInfoSection> {
                 loading: changingPhoto,
                 onPressed: _changePhoto,
               ),
+              ?uploadError,
             ],
           );
 
-    return Form(
-      key: _formKey,
-      autovalidateMode: AutovalidateMode.onUserInteractionIfError,
-      child: _Section(
-        title: AppStrings.personalInfo,
-        // Android (Material 3): the photo above "Personal info" (mockup);
-        // Windows: inside the card, under the title.
-        leading: isFluent ? null : photo,
-        children: [
-          if (isFluent) ...[photo, const SizedBox(height: AppSpacing.m)],
-          AppTextField(
-            label: AppStrings.name,
-            hint: AppStrings.nameHint,
-            controller: _name,
-            enabled: !saving,
-            textInputAction: TextInputAction.done,
-            validator: Validators.name,
-            onSubmitted: (_) => _save(),
-          ),
-          const SizedBox(height: AppSpacing.m),
-          AppTextField(
-            // Keyed by email so the field updates if the account changes.
-            key: ValueKey(user.email),
-            label: AppStrings.email,
-            hint: AppStrings.emailHint,
-            initialValue: user.email,
-            readOnly: true,
-            suffixIcon: AppIcons.lock,
-            helperText: AppStrings.emailCantBeChanged,
-          ),
-          const SizedBox(height: AppSpacing.m),
-          const AppTextField(
-            // Stub: needs Firestore (or SMS verification) to be stored.
-            label: AppStrings.phoneOptional,
-            hint: AppStrings.phoneHint,
-            helperText: AppStrings.phoneNotSaved,
-            keyboardType: TextInputType.phone,
-          ),
-          const SizedBox(height: AppSpacing.l),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: AppButton(
-              label: AppStrings.saveChanges,
-              expand: !isFluent,
-              loading: saving,
-              onPressed: _save,
+    return BlocListener<ProfileBloc, ProfileState>(
+      listenWhen: (previous, current) =>
+          current.user != null && previous.user != current.user,
+      listener: (context, state) => _onUserChanged(previousUser, state.user!),
+      child: Form(
+        key: _formKey,
+        autovalidateMode: AutovalidateMode.onUserInteractionIfError,
+        child: _Section(
+          title: AppStrings.personalInfo,
+          // Android (Material 3): the photo above "Personal info" (mockup);
+          // Windows: inside the card, under the title.
+          leading: isFluent ? null : photo,
+          children: [
+            if (isFluent) ...[photo, const SizedBox(height: AppSpacing.m)],
+            AppTextField(
+              label: AppStrings.name,
+              hint: AppStrings.nameHint,
+              controller: _name,
+              enabled: !saving,
+              textInputAction: TextInputAction.done,
+              validator: Validators.name,
+              onSubmitted: (_) => _save(),
             ),
-          ),
-        ],
+            const SizedBox(height: AppSpacing.m),
+            AppTextField(
+              // Keyed by email so the field updates if the account changes.
+              key: ValueKey(user.email),
+              label: AppStrings.email,
+              hint: AppStrings.emailHint,
+              initialValue: user.email,
+              readOnly: true,
+              suffixIcon: AppIcons.lock,
+              helperText: AppStrings.emailCantBeChanged,
+            ),
+            const SizedBox(height: AppSpacing.m),
+            AppTextField(
+              // Saved in Firestore (users/{uid}); Firebase Auth keeps a phone
+              // only after SMS verification.
+              label: AppStrings.phoneOptional,
+              hint: AppStrings.phoneHint,
+              controller: _phone,
+              enabled: !saving,
+              keyboardType: TextInputType.phone,
+              textInputAction: TextInputAction.done,
+              validator: Validators.phone,
+              onSubmitted: (_) => _save(),
+            ),
+            const SizedBox(height: AppSpacing.l),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: AppButton(
+                label: AppStrings.saveChanges,
+                expand: !isFluent,
+                loading: saving,
+                onPressed: _save,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

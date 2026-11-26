@@ -145,6 +145,33 @@ abstract final class AppStrings {
   static const cancel = 'Cancel';
   static const remove = 'Remove';
   static const tripSaved = 'Trip saved';
+  static const tripUpdated = 'Changes saved';
+  static const savingTrip = 'Saving…';
+
+  // Species list (Firestore, copy on the device)
+  static const speciesOffline =
+      'Connect to the internet to load the species list';
+  static const speciesLoading = 'Loading species…';
+
+  // Cloud sync (offline indicator)
+  static const offlineHint =
+      'Showing saved data. Changes will sync when you are back online.';
+  static const syncing = 'Not synced yet';
+  static const syncingHint =
+      'Some changes are waiting to be sent to the cloud.';
+
+  // Sharing (Android)
+  static const share = 'Share';
+  static String shareText({
+    required String waterBody,
+    required String date,
+    required String catchSummary,
+  }) => 'Fishing trip: $waterBody, $date. $catchSummary (Tunets)';
+
+  // Keyboard shortcuts (Windows)
+  static const shortcutNewTrip = 'Ctrl+N';
+  static const shortcutSave = 'Ctrl+S';
+  static const shortcutDelete = 'Del';
   static const fixFormErrors = 'Fix the fields marked below.';
   static const cantSaveYet = "Can't save yet";
   static const numberRequired = 'Enter a number';
@@ -154,8 +181,10 @@ abstract final class AppStrings {
   static const tripsLoadFailed = "Couldn't load your trips";
   static const retry = 'Retry';
 
-  // Photos (FR-5, UI only in this lab)
+  // Photos (FR-5): picked, checked, shrunk and uploaded to the cloud storage
   static const addPhoto = 'Add photo';
+  static const tripPhoto = 'Trip photo';
+  static const addTripPhoto = 'Add trip photo';
   static const changePhoto = 'Change photo';
   static const takePhoto = 'Take photo with camera';
   static const chooseFromGallery = 'Choose from gallery';
@@ -163,10 +192,21 @@ abstract final class AppStrings {
   static const dragPhotoHere = 'Drag a photo here';
   static const browseFilesPrefix = 'or ';
   static const browseFiles = 'browse files';
-  static const photoRequirements = 'JPG or PNG, up to 10 MB';
+  static const photoRequirements = 'JPG or PNG, up to 5 MB';
   static const dropImageOrBrowse = 'Drop an image or browse files';
-  static const photoNotAvailable =
-      'Photo upload will be connected in the next lab.';
+  static const replacePhoto = 'Replace';
+  static const preparingPhoto = 'Preparing photo…';
+  static const uploadingPhoto = 'Uploading photo…';
+  static const chooseAnotherPhoto = 'Choose another';
+  static const dropImageHere = 'Drop the image here';
+  static const onlyOneImage = 'Drop one image at a time.';
+  static const cameraUnavailable = "Couldn't open the camera.";
+  static const galleryUnavailable = "Couldn't open the photo picker.";
+  static const waitForPhotos = 'Wait until the photos finish uploading.';
+  static const photoFailed = "Couldn't add the photo";
+  static const openPhoto = 'Open photo';
+  static const photoWaitingUpload =
+      'Saved on this device. Uploads when you are back online.';
 
   // Profile (S-8)
   static const personalInfo = 'Personal info';
@@ -183,12 +223,12 @@ abstract final class AppStrings {
   static const updatePassword = 'Update password';
   static const passwordUpdated = 'Password updated';
   static const signOut = 'Sign out';
-  static const phoneNotSaved = 'Will be saved once cloud sync is added';
-  static const nameUnchanged = 'Nothing to save: the name is the same.';
+  static const nothingToSave = 'Nothing to save: no changes.';
+  static const phoneInvalid = 'Enter a phone number, e.g. +380 67 123 45 67';
   static const newPasswordSameAsCurrent =
       'The new password must differ from the current one.';
 
-  // Profile photo (own uploads come with cloud storage in the next lab)
+  // Profile photo
   static const camera = 'Camera';
   static const gallery = 'Gallery';
   static const chooseSquareImage = 'Choose a square image for your profile.';

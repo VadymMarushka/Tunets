@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Cloud Firestore, Supabase Storage (photos), Open-Meteo (weather). -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:label="Tunets"
         android:name="${applicationName}"

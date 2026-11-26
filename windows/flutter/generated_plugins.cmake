@@ -3,10 +3,15 @@
 #
 
 list(APPEND FLUTTER_PLUGIN_LIST
+  cloud_firestore
+  desktop_drop
+  file_selector_windows
   firebase_auth
   firebase_core
   screen_retriever_windows
   sentry_flutter
+  share_plus
+  url_launcher_windows
   window_manager
 )
 

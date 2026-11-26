@@ -386,7 +386,9 @@ void main() {
 
         // S-6 form
         await tapText(tester, 'Add trip');
-        expect(find.text('Drag a photo here'), findsOneWidget);
+        // Drop zones: the trip photo and the first catch.
+        expect(find.text('Trip photo'), findsOneWidget);
+        expect(find.text('Drag a photo here'), findsNWidgets(2));
         // Water body suggestions work in the Fluent text box too.
         final waterBox = find.ancestor(
           of: find.text('e.g. Lake Svitiaz'),
