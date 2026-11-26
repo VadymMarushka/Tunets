@@ -2,10 +2,11 @@
 // Copyright 2020 Bruno D'Luka, BSD 3-Clause license: see LICENSE_fluent_ui
 // next to this file.
 //
-// The only change: the accept / cancel buttons of the popup use the
+// Changed: the accept / cancel buttons of the popup use the
 // WinUI glyphs Accept (E8FB) and Cancel (E711), which are the same size
 // (the package uses CheckMark and ChromeClose, so the check mark looks
-// much smaller than the cross). See picker_footer.dart.
+// much smaller than the cross), and the popup stays centered on the field
+// inside the window. See picker_parts.dart.
 //
 // ignore_for_file: implementation_imports, depend_on_referenced_packages
 // ignore_for_file: type=lint
@@ -13,9 +14,9 @@
 import 'package:fluent_ui/fluent_ui.dart'
     hide TimePicker, TimePickerState, HourFormat;
 import 'package:fluent_ui/src/controls/pickers/pickers.dart'
-    hide YesNoPickerControl;
+    hide YesNoPickerControl, Picker, PickerState;
 
-import 'picker_footer.dart';
+import 'picker_parts.dart';
 import 'package:fluent_ui/src/intl_script_locale_apply_mixin.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
