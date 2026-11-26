@@ -17,6 +17,7 @@ import 'package:fluent_ui/src/controls/pickers/pickers.dart'
     hide YesNoPickerControl, Picker, PickerState;
 
 import 'picker_parts.dart';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:intl/intl.dart';
@@ -433,9 +434,8 @@ class DatePickerState extends State<DatePicker> {
               child: Text(
                 widget.selected == null
                     ? localizations.day
-                    : DateFormat.d(
-                        '$locale',
-                      ).format(DateTime(0, 0, widget.selected!.day)),
+                    : DateFormat.d('$locale')
+                          .format(DateTime(0, 0, widget.selected!.day)),
                 textAlign: TextAlign.center,
               ),
             ),
@@ -447,9 +447,8 @@ class DatePickerState extends State<DatePicker> {
               child: Text(
                 widget.selected == null
                     ? localizations.year
-                    : DateFormat.y(
-                        '$locale',
-                      ).format(DateTime(widget.selected!.year)),
+                    : DateFormat.y('$locale')
+                          .format(DateTime(widget.selected!.year)),
                 textAlign: TextAlign.center,
               ),
             ),

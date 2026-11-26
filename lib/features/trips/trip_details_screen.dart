@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../app/app_routes.dart';
+import '../../app/bloc/auth_bloc.dart';
 import '../../core/platform/platform_style.dart';
 import '../../core/strings/app_strings.dart';
 import '../../core/theme/app_colors.dart';
@@ -26,6 +27,9 @@ import '../../core/widgets/stat_tile.dart';
 import '../../data/models/catch_entry.dart';
 import '../../data/models/trip.dart';
 import 'bloc/trips_bloc.dart';
+import 'bloc/update_trip_bloc.dart';
+import 'bloc/weather_bloc.dart';
+import 'fill_weather_button.dart';
 import 'trip_form_screen.dart';
 import 'trip_share.dart';
 
@@ -155,7 +159,7 @@ class TripDetailsView extends StatelessWidget {
         final twoColumns = constraints.maxWidth >= Breakpoints.twoColumns;
         final overview = _Overview(trip: trip, showTitle: showTitle);
         final left = [
-          _WeatherSection(weather: trip.weather),
+          _WeatherSection(trip: trip),
           _TackleSection(tackle: trip.tackle),
           if (trip.notes.isNotEmpty) _NotesSection(notes: trip.notes),
         ];
@@ -292,17 +296,89 @@ class _Overview extends StatelessWidget {
   }
 }
 
+/// Weather of the trip, with "Fill weather": the real weather at the
+/// water body at the trip time from Open-Meteo (e.g. at home after a trip
+/// without network). The values are shown for confirmation before they
+/// replace the stored ones, then saved through [UpdateTripBloc].
 class _WeatherSection extends StatelessWidget {
-  const _WeatherSection({required this.weather});
+  const _WeatherSection({required this.trip});
 
-  final Weather weather;
+  final Trip trip;
 
   @override
   Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (context) => WeatherBloc(
+        weather: context.read(),
+        analytics: context.read(),
+        crashes: context.read(),
+      ),
+      child: BlocListener<WeatherBloc, WeatherState>(
+        listener: _onWeather,
+        child: Builder(builder: (context) => _content(context, trip.weather)),
+      ),
+    );
+  }
+
+  Future<void> _onWeather(BuildContext context, WeatherState state) async {
+    switch (state) {
+      case WeatherLoaded(:final report):
+        final w = report.weather;
+        final confirmed = await showConfirmDialog(
+          context,
+          title: AppStrings.replaceWeatherTitle,
+          message: AppStrings.replaceWeatherMessage(
+            report.place.label,
+            '${w.temperatureLabel}, ${w.pressureLabel}, ${w.windLabel}',
+          ),
+          confirmLabel: AppStrings.replace,
+          destructive: false,
+        );
+        if (!confirmed || !context.mounted) return;
+        await _save(context, trip.copyWith(weather: w));
+      case WeatherError(:final message):
+        showNotice(context, message, kind: NoticeKind.error);
+      case WeatherInitial() || WeatherLoading():
+        break;
+    }
+  }
+
+  /// One update = one [UpdateTripBloc] (it accepts a single request), the
+  /// same flow as "Save" in the form.
+  Future<void> _save(BuildContext context, Trip updated) async {
+    final bloc = UpdateTripBloc(
+      userId: context.read<AuthBloc>().state.user?.uid ?? '',
+      trips: context.read(),
+      photos: context.read(),
+      photoCache: context.read(),
+      analytics: context.read(),
+      crashes: context.read(),
+    )..add(UpdateTripRequested(original: trip, updated: updated));
+    final result = await bloc.stream.firstWhere(
+      (s) => s is TripUpdateSuccessState || s is TripUpdateErrorState,
+    );
+    await bloc.close();
+    if (!context.mounted) return;
+    switch (result) {
+      case TripUpdateErrorState(:final message):
+        showNotice(context, message, kind: NoticeKind.error);
+      default:
+        showNotice(context, AppStrings.weatherUpdated);
+    }
+  }
+
+  Widget _content(BuildContext context, Weather weather) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SectionHeader(title: AppStrings.weather),
+        SectionHeader(
+          title: AppStrings.weather,
+          trailing: FillWeatherButton(
+            onPressed: () => context.read<WeatherBloc>().add(
+              WeatherRequested(place: trip.waterBody, dateTime: trip.dateTime),
+            ),
+          ),
+        ),
         Row(
           children: [
             Expanded(

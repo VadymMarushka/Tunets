@@ -149,6 +149,7 @@ class Trip {
 
   Trip copyWith({
     String? id,
+    Weather? weather,
     List<CatchEntry>? catches,
     StoredPhoto? photo,
     bool clearPhoto = false,
@@ -156,7 +157,7 @@ class Trip {
     id: id ?? this.id,
     dateTime: dateTime,
     waterBody: waterBody,
-    weather: weather,
+    weather: weather ?? this.weather,
     tackle: tackle,
     catches: catches ?? this.catches,
     notes: notes,

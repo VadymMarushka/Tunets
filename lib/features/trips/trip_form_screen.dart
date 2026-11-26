@@ -33,6 +33,7 @@ import 'bloc/species_bloc.dart';
 import 'bloc/trips_bloc.dart';
 import 'bloc/update_trip_bloc.dart';
 import 'bloc/weather_bloc.dart';
+import 'fill_weather_button.dart';
 
 /// S-6. Create / edit a trip (FR-4, FR-5).
 ///
@@ -392,7 +393,7 @@ class _TripFormState extends State<_TripForm> {
             _section(
               AppStrings.weather,
               _weatherFields(),
-              trailing: _FillWeatherButton(onPressed: _fillWeather),
+              trailing: FillWeatherButton(onPressed: _fillWeather),
             ),
             _section(AppStrings.tackle, _tackleFields()),
             _section(AppStrings.notes, [
@@ -864,30 +865,6 @@ class _MaterialFormBar extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// "Fill weather" in the Weather section header: asks Open-Meteo for the
-/// weather at the water body at the trip time (spinner while loading).
-class _FillWeatherButton extends StatelessWidget {
-  const _FillWeatherButton({required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final loading = context.select(
-      (WeatherBloc bloc) => bloc.state is WeatherLoading,
-    );
-    return Tooltip(
-      message: AppStrings.fillWeatherHint,
-      child: AppButton.text(
-        label: AppStrings.fillWeather,
-        icon: AppIcons.weatherFill,
-        loading: loading,
-        onPressed: onPressed,
       ),
     );
   }

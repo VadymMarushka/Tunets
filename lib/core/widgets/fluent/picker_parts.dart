@@ -13,8 +13,7 @@
 import 'dart:math';
 
 import 'package:fluent_ui/fluent_ui.dart';
-import 'package:fluent_ui/src/controls/pickers/pickers.dart'
-    show PickerBuilder;
+import 'package:fluent_ui/src/controls/pickers/pickers.dart' show PickerBuilder;
 import 'package:flutter/foundation.dart';
 
 class YesNoPickerControl extends StatelessWidget {
