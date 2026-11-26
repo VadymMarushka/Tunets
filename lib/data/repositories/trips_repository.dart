@@ -57,8 +57,8 @@ abstract interface class TripsRepository {
 
   Future<void> deleteTrip(String userId, String tripId);
 
-  /// After an offline photo was uploaded: points every catch that shows
-  /// [pending] to [uploaded]. Returns whether any trip used [pending].
+  /// After an offline photo was uploaded: points every trip and catch that
+  /// shows [pending] to [uploaded]. Returns whether any trip used [pending].
   Future<bool> replacePhoto(
     String userId,
     StoredPhoto pending,
@@ -66,10 +66,10 @@ abstract interface class TripsRepository {
   );
 }
 
-/// [trip] with the catch photo [from] replaced by [to]; `null` when the
-/// trip doesn't use [from].
-Trip? replaceCatchPhoto(Trip trip, StoredPhoto from, StoredPhoto to) {
-  var found = false;
+/// [trip] with the photo [from] (its own or a catch photo) replaced by
+/// [to]; `null` when the trip doesn't use [from].
+Trip? replaceTripPhoto(Trip trip, StoredPhoto from, StoredPhoto to) {
+  var found = trip.photo == from;
   final catches = [
     for (final c in trip.catches)
       if (c.photo == from)
@@ -85,7 +85,11 @@ Trip? replaceCatchPhoto(Trip trip, StoredPhoto from, StoredPhoto to) {
       else
         c,
   ];
-  return found ? trip.copyWith(catches: catches) : null;
+  if (!found) return null;
+  return trip.copyWith(
+    catches: catches,
+    photo: trip.photo == from ? to : trip.photo,
+  );
 }
 
 /// [TripsRepository] on Cloud Firestore: `users/{uid}/trips/{tripId}`.
@@ -170,12 +174,14 @@ class FirestoreTripsRepository implements TripsRepository {
     final snapshot = await _trips(userId).get();
     var found = false;
     for (final doc in snapshot.docs) {
-      final updated = replaceCatchPhoto(doc.data(), pending, uploaded);
+      final updated = replaceTripPhoto(doc.data(), pending, uploaded);
       if (updated == null) continue;
       found = true;
       _write(
         doc.reference.update({
           'catches': [for (final c in updated.catches) c.toJson()],
+          'photoUrl': updated.photo?.url,
+          'photoPath': updated.photo?.path,
           'updatedAt': FieldValue.serverTimestamp(),
         }),
       );
@@ -296,7 +302,7 @@ class LocalTripsRepository implements TripsRepository {
     var found = false;
     await _change(userId, (trips) {
       for (var i = 0; i < trips.length; i++) {
-        final updated = replaceCatchPhoto(trips[i], pending, uploaded);
+        final updated = replaceTripPhoto(trips[i], pending, uploaded);
         if (updated != null) {
           trips[i] = updated;
           found = true;

@@ -183,7 +183,7 @@ class FakeTripsRepository implements TripsRepository {
     final list = trips(userId);
     var found = false;
     for (var i = 0; i < list.length; i++) {
-      final updated = replaceCatchPhoto(list[i], pending, uploaded);
+      final updated = replaceTripPhoto(list[i], pending, uploaded);
       if (updated != null) {
         list[i] = updated;
         found = true;

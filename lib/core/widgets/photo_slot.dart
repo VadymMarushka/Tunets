@@ -29,7 +29,10 @@ import 'progress.dart';
 /// * uploaded: thumbnail (tap to enlarge) with Replace and Remove;
 /// * failed: the reason, Retry (network errors) and Choose another.
 class PhotoSlot extends StatelessWidget {
-  const PhotoSlot({super.key});
+  const PhotoSlot({super.key, this.addLabel});
+
+  /// Label of the Android "Add photo" button (e.g. "Add trip photo").
+  final String? addLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -49,7 +52,7 @@ class PhotoSlot extends StatelessWidget {
           PlatformStyle.isFluent
               ? _FluentDropZone(dragging: dragging, onBrowse: choose)
               : AppButton.tonal(
-                  label: AppStrings.addPhoto,
+                  label: addLabel ?? AppStrings.addPhoto,
                   icon: AppIcons.camera,
                   expand: true,
                   onPressed: choose,

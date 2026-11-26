@@ -190,6 +190,8 @@ abstract final class AppStrings {
 
   // Photos (FR-5): picked, checked, shrunk and uploaded to the cloud storage
   static const addPhoto = 'Add photo';
+  static const tripPhoto = 'Trip photo';
+  static const addTripPhoto = 'Add trip photo';
   static const changePhoto = 'Change photo';
   static const takePhoto = 'Take photo with camera';
   static const chooseFromGallery = 'Choose from gallery';

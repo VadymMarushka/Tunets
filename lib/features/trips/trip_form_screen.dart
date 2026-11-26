@@ -181,9 +181,12 @@ class _TripFormState extends State<_TripForm> {
     if (species.state.species.isEmpty) species.add(const SpeciesRequested());
   }
 
-  PhotoUploadBloc _photoSlot(StoredPhoto? initial) => PhotoUploadBloc(
+  PhotoUploadBloc _photoSlot(
+    StoredPhoto? initial, {
+    String folder = 'catches',
+  }) => PhotoUploadBloc(
     userId: widget.userId,
-    folder: 'catches',
+    folder: folder,
     storage: context.read(),
     cache: context.read(),
     crashes: context.read(),
@@ -195,12 +198,19 @@ class _TripFormState extends State<_TripForm> {
   /// The trip was stored: photos uploaded in this form are in use.
   bool _saved = false;
 
+  /// The trip's own photo (shown at the top of the trip).
+  late final PhotoUploadBloc _tripPhoto = _photoSlot(
+    widget.trip?.photo,
+    folder: 'trips',
+  );
+
   @override
   void dispose() {
     // Leaving without saving: delete the photos this form uploaded.
     for (final draft in _catches) {
       draft.photos.close(discardDraft: !_saved);
     }
+    _tripPhoto.close(discardDraft: !_saved);
     _tackleController.dispose();
     _waterBody.dispose();
     _temperature.dispose();
@@ -224,7 +234,7 @@ class _TripFormState extends State<_TripForm> {
 
   void _save() {
     if (_isSaving) return;
-    if (_catches.any((c) => c.photos.state.isBusy)) {
+    if (_tripPhoto.state.isBusy || _catches.any((c) => c.photos.state.isBusy)) {
       showNotice(context, AppStrings.waitForPhotos, kind: NoticeKind.info);
       return;
     }
@@ -257,6 +267,7 @@ class _TripFormState extends State<_TripForm> {
           if (!draft.isBlank) draft.toEntry(),
       ],
       notes: _notes.text.trim(),
+      photo: _tripPhoto.state.photo,
     );
     final original = widget.trip;
     if (original == null) {
@@ -486,7 +497,27 @@ class _TripFormState extends State<_TripForm> {
       // Places of the user's own earlier trips ("Sh" → "Shatsk Pond").
       suggestions: context.read<TripsBloc>().state.waterBodies,
     ),
+    const SizedBox(height: AppSpacing.m),
+    Text(AppStrings.tripPhoto, style: AppTextStyles.label(context)),
+    const SizedBox(height: AppSpacing.s),
+    _photoSlotView(_tripPhoto, addLabel: AppStrings.addTripPhoto),
   ];
+
+  /// A photo slot of the form, rebuilding the form when its photo changes
+  /// and telling the photo sync about photos queued offline.
+  Widget _photoSlotView(PhotoUploadBloc bloc, {String? addLabel}) =>
+      BlocProvider.value(
+        value: bloc,
+        child: BlocListener<PhotoUploadBloc, PhotoUploadState>(
+          listener: (context, state) {
+            setState(() {});
+            if (state is PhotoUploaded && state.photo.isPending) {
+              context.read<PhotoSyncBloc>().add(const PhotoSyncRequested());
+            }
+          },
+          child: PhotoSlot(addLabel: addLabel),
+        ),
+      );
 
   List<Widget> _weatherFields() {
     return [

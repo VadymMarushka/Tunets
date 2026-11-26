@@ -259,4 +259,45 @@ void main() {
     expect(trip.catches.last.photo, isNull);
     expect(await repo.replacePhoto('u1', pending, uploaded), isFalse);
   });
+
+  test('the trip photo: kept, cleared by an update, and swapped after an '
+      'offline upload', () async {
+    final db = FakeFirebaseFirestore();
+    final repo = FirestoreTripsRepository(firestore: db);
+    const pending = StoredPhoto.pending('users/u1/trips/5.jpg');
+    const uploaded = StoredPhoto(
+      url: 'https://storage.test/users/u1/trips/5.jpg',
+      path: 'users/u1/trips/5.jpg',
+    );
+    final added = await repo.addTrip(
+      'u1',
+      Trip(
+        id: '',
+        dateTime: DateTime(2026, 11, 20),
+        waterBody: 'Svitiaz',
+        weather: const Weather(
+          temperatureC: 4,
+          pressureHpa: 1001,
+          windDirection: 'SW',
+          windSpeed: 4,
+        ),
+        photo: pending,
+      ),
+    );
+    await pumpEventQueue();
+    var trip = (await repo.watchTrips('u1').first).trips.single;
+    expect(trip.photo, pending);
+    expect(trip.coverPhoto, pending);
+
+    expect(await repo.replacePhoto('u1', pending, uploaded), isTrue);
+    await pumpEventQueue();
+    trip = (await repo.watchTrips('u1').first).trips.single;
+    expect(trip.photo, uploaded);
+    expect(trip.photos, [uploaded]);
+
+    await repo.updateTrip('u1', added.copyWith(clearPhoto: true));
+    await pumpEventQueue();
+    trip = (await repo.watchTrips('u1').first).trips.single;
+    expect(trip.photo, isNull);
+  });
 }

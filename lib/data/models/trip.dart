@@ -52,6 +52,7 @@ class Trip {
     this.tackle = const [],
     this.catches = const [],
     this.notes = '',
+    this.photo,
   });
 
   factory Trip.fromJson(Map<String, dynamic> json) => Trip(
@@ -65,6 +66,7 @@ class Trip {
         CatchEntry.fromJson(c as Map<String, dynamic>),
     ],
     notes: json['notes'] as String? ?? '',
+    photo: _photoFrom(json),
   );
 
   final String id;
@@ -74,6 +76,10 @@ class Trip {
   final List<String> tackle;
   final List<CatchEntry> catches;
   final String notes;
+
+  /// Photo of the trip itself (the place, the company), shown at the top
+  /// of the trip (FR-5). Catch photos are in [catches].
+  final StoredPhoto? photo;
 
   /// Document `users/{uid}/trips/{id}` in Cloud Firestore. The id is the
   /// document id, not a field; the date is a Firestore [Timestamp].
@@ -88,6 +94,7 @@ class Trip {
         CatchEntry.fromJson(Map<String, dynamic>.from(c as Map)),
     ],
     notes: data['notes'] as String? ?? '',
+    photo: _photoFrom(data),
   );
 
   bool get hasCatch => catches.isNotEmpty;
@@ -96,11 +103,23 @@ class Trip {
 
   double get totalKg => catches.fold(0.0, (sum, c) => sum + c.totalKg);
 
-  /// Catch photos of this trip (to show or to delete with the trip).
+  /// All photos of this trip: its own and the catch photos (to delete
+  /// with the trip, or after an edit removed some).
   List<StoredPhoto> get photos => [
+    ?photo,
     for (final c in catches)
       if (c.photo != null) c.photo!,
   ];
+
+  /// The picture at the top of the trip: its own photo, otherwise the
+  /// first catch photo.
+  StoredPhoto? get coverPhoto {
+    if (photo != null) return photo;
+    for (final c in catches) {
+      if (c.photo != null) return c.photo;
+    }
+    return null;
+  }
 
   /// For the local JSON file ([LocalTripsRepository]).
   Map<String, dynamic> toJson() => {
@@ -111,6 +130,7 @@ class Trip {
     'tackle': tackle,
     'catches': [for (final c in catches) c.toJson()],
     'notes': notes,
+    if (photo != null) ...{'photoUrl': photo!.url, 'photoPath': photo!.path},
   };
 
   /// Fields of the Firestore document (without the id and timestamps,
@@ -122,9 +142,17 @@ class Trip {
     'tackle': tackle,
     'catches': [for (final c in catches) c.toJson()],
     'notes': notes,
+    // Always written, so an update that removes the photo clears them.
+    'photoUrl': photo?.url,
+    'photoPath': photo?.path,
   };
 
-  Trip copyWith({String? id, List<CatchEntry>? catches}) => Trip(
+  Trip copyWith({
+    String? id,
+    List<CatchEntry>? catches,
+    StoredPhoto? photo,
+    bool clearPhoto = false,
+  }) => Trip(
     id: id ?? this.id,
     dateTime: dateTime,
     waterBody: waterBody,
@@ -132,7 +160,16 @@ class Trip {
     tackle: tackle,
     catches: catches ?? this.catches,
     notes: notes,
+    photo: clearPhoto ? null : (photo ?? this.photo),
   );
+
+  static StoredPhoto? _photoFrom(Map<String, dynamic> data) {
+    final url = data['photoUrl'] as String?;
+    final path = data['photoPath'] as String?;
+    return url != null && path != null
+        ? StoredPhoto(url: url, path: path)
+        : null;
+  }
 
   /// Firestore returns numbers as `num` (an int may come back as a double
   /// on some platforms), so the weather map is normalised to ints.

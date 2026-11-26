@@ -203,10 +203,8 @@ class _Overview extends StatelessWidget {
   final Trip trip;
   final bool showTitle;
 
-  String? get _firstPhoto {
-    final photos = trip.photos;
-    return photos.isEmpty ? null : photos.first.url;
-  }
+  /// The trip photo, otherwise the first catch photo.
+  String? get _firstPhoto => trip.coverPhoto?.url;
 
   @override
   Widget build(BuildContext context) {
