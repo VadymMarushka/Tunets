@@ -133,9 +133,13 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
       () async {
         // The URL in the Auth profile (avatar everywhere) and the URL with
         // the storage path in Firestore (to delete the file later).
-        await (photo == null
-            ? _auth.updateProfile(clearPhoto: true)
-            : _auth.updateProfile(photoUrl: photo.url));
+        // A photo taken offline reaches the Auth profile when the photo
+        // sync uploads it (Auth needs the network; Firestore doesn't).
+        if (photo == null) {
+          await _auth.updateProfile(clearPhoto: true);
+        } else if (!photo.isPending) {
+          await _auth.updateProfile(photoUrl: photo.url);
+        }
         await _profiles.savePhoto(user.uid, photo);
         _details = ProfileDetails(phone: _details.phone, photo: photo);
       },

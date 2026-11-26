@@ -5,12 +5,14 @@ import '../core/services/analytics_service.dart';
 import '../core/services/crash_reporter.dart';
 import '../core/services/photo_cache.dart';
 import '../data/repositories/auth_repository.dart';
+import '../data/repositories/offline_photo_storage.dart';
 import '../data/repositories/photo_storage_repository.dart';
 import '../data/repositories/profile_repository.dart';
 import '../data/repositories/settings_repository.dart';
 import '../data/repositories/species_repository.dart';
 import '../data/repositories/trips_repository.dart';
 import '../data/repositories/weather_repository.dart';
+import '../features/photos/bloc/photo_sync_bloc.dart';
 import '../features/trips/bloc/species_bloc.dart';
 import '../features/trips/bloc/trips_bloc.dart';
 import 'bloc/auth_bloc.dart';
@@ -34,6 +36,7 @@ class AppProviders extends StatelessWidget {
     required this.trips,
     required this.profiles,
     required this.photos,
+    required this.photoQueue,
     required this.photoCache,
     required this.species,
     required this.weather,
@@ -47,6 +50,9 @@ class AppProviders extends StatelessWidget {
   final TripsRepository trips;
   final ProfileRepository profiles;
   final PhotoStorageRepository photos;
+
+  /// Photos taken offline, uploaded by [PhotoSyncBloc].
+  final PendingPhotoQueue photoQueue;
   final PhotoCache photoCache;
   final SpeciesRepository species;
   final WeatherRepository weather;
@@ -63,6 +69,7 @@ class AppProviders extends StatelessWidget {
         RepositoryProvider<TripsRepository>.value(value: trips),
         RepositoryProvider<ProfileRepository>.value(value: profiles),
         RepositoryProvider<PhotoStorageRepository>.value(value: photos),
+        RepositoryProvider<PendingPhotoQueue>.value(value: photoQueue),
         RepositoryProvider<PhotoCache>.value(value: photoCache),
         RepositoryProvider<SpeciesRepository>.value(value: species),
         RepositoryProvider<WeatherRepository>.value(value: weather),
@@ -92,6 +99,17 @@ class AppProviders extends StatelessWidget {
           BlocProvider(
             create: (context) => SpeciesBloc(context.read<SpeciesRepository>()),
           ),
+          BlocProvider(
+            create: (context) => PhotoSyncBloc(
+              queue: context.read(),
+              storage: context.read(),
+              trips: context.read(),
+              profiles: context.read(),
+              auth: context.read(),
+              cache: context.read(),
+              crashes: context.read(),
+            ),
+          ),
         ],
         child: _SessionSync(child: child),
       ),
@@ -101,7 +119,8 @@ class AppProviders extends StatelessWidget {
 
 /// Keeps the other blocs and services in step with the session: watches
 /// the signed-in user's trips (clears them on sign out), loads the species
-/// list and links crash reports to the user (uid only, no email).
+/// list, uploads photos taken offline when the network is back, and links
+/// crash reports to the user (uid only, no email).
 class _SessionSync extends StatelessWidget {
   const _SessionSync({required this.child});
 
@@ -109,17 +128,34 @@ class _SessionSync extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return BlocListener<AuthBloc, AuthState>(
-      listenWhen: (previous, current) =>
-          previous.user?.uid != current.user?.uid,
-      listener: (context, state) {
-        final uid = state.user?.uid;
-        context.read<TripsBloc>().add(TripsUserChanged(uid));
-        if (uid != null) {
-          context.read<SpeciesBloc>().add(const SpeciesRequested());
-        }
-        context.read<CrashReporter>().setUser(uid);
-      },
+    return MultiBlocListener(
+      listeners: [
+        BlocListener<AuthBloc, AuthState>(
+          listenWhen: (previous, current) =>
+              previous.user?.uid != current.user?.uid,
+          listener: (context, state) {
+            final uid = state.user?.uid;
+            context.read<TripsBloc>().add(TripsUserChanged(uid));
+            context.read<PhotoSyncBloc>().add(PhotoSyncUserChanged(uid));
+            if (uid != null) {
+              context.read<SpeciesBloc>().add(const SpeciesRequested());
+            }
+            context.read<CrashReporter>().setUser(uid);
+          },
+        ),
+        // Firestore reaches the server again: the network is back, so
+        // upload the photos taken offline and refresh the species list.
+        BlocListener<TripsBloc, TripsState>(
+          listenWhen: (previous, current) =>
+              previous.isOffline &&
+              !current.isOffline &&
+              current.status == TripsStatus.success,
+          listener: (context, state) {
+            context.read<PhotoSyncBloc>().add(const PhotoSyncRequested());
+            context.read<SpeciesBloc>().add(const SpeciesRequested());
+          },
+        ),
+      ],
       child: child,
     );
   }

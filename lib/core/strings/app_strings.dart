@@ -210,6 +210,8 @@ abstract final class AppStrings {
   static const waitForPhotos = 'Wait until the photos finish uploading.';
   static const photoFailed = "Couldn't add the photo";
   static const openPhoto = 'Open photo';
+  static const photoWaitingUpload =
+      'Saved on this device. Uploads when you are back online.';
 
   // Profile (S-8)
   static const personalInfo = 'Personal info';

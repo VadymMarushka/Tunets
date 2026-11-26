@@ -26,6 +26,7 @@ import '../../core/widgets/section_header.dart';
 import '../../data/models/catch_entry.dart';
 import '../../data/models/stored_photo.dart';
 import '../../data/models/trip.dart';
+import '../photos/bloc/photo_sync_bloc.dart';
 import '../photos/bloc/photo_upload_bloc.dart';
 import 'bloc/create_trip_bloc.dart';
 import 'bloc/species_bloc.dart';
@@ -728,7 +729,14 @@ class _CatchEditor extends StatelessWidget {
             // Rebuild the form when the photo changes (a row with only a
             // photo is not blank anymore).
             child: BlocListener<PhotoUploadBloc, PhotoUploadState>(
-              listener: (context, state) => onChanged(),
+              listener: (context, state) {
+                onChanged();
+                // Offline: the photo joined the upload queue — let the
+                // sync badge know now, not on the next periodic check.
+                if (state is PhotoUploaded && state.photo.isPending) {
+                  context.read<PhotoSyncBloc>().add(const PhotoSyncRequested());
+                }
+              },
               child: const PhotoSlot(),
             ),
           ),

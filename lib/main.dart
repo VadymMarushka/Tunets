@@ -12,6 +12,7 @@ import 'core/services/analytics_service.dart';
 import 'core/services/crash_reporter.dart';
 import 'core/services/photo_cache.dart';
 import 'data/repositories/auth_repository.dart';
+import 'data/repositories/offline_photo_storage.dart';
 import 'data/repositories/photo_storage_repository.dart';
 import 'data/repositories/profile_repository.dart';
 import 'data/repositories/settings_repository.dart';
@@ -92,15 +93,21 @@ Future<void> main() async {
   void onSyncError(Object error, StackTrace stack) =>
       crashes.recordError(error, stack, reason: 'firestore_sync');
 
+  // Photos: Supabase Storage online; a queue on the device offline.
+  final photos = OfflineFirstPhotoStorage(
+    SupabasePhotoStorageRepository(
+      url: _supabaseUrl,
+      anonKey: _supabaseAnonKey,
+    ),
+  );
+
   runApp(
     AppProviders(
       auth: FirebaseAuthRepository(),
       trips: FirestoreTripsRepository(onSyncError: onSyncError),
       profiles: FirestoreProfileRepository(onSyncError: onSyncError),
-      photos: SupabasePhotoStorageRepository(
-        url: _supabaseUrl,
-        anonKey: _supabaseAnonKey,
-      ),
+      photos: photos,
+      photoQueue: photos,
       photoCache: PhotoCache(),
       species: CachedSpeciesRepository(),
       weather: OpenMeteoWeatherRepository(),

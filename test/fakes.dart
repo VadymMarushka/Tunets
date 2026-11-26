@@ -13,6 +13,7 @@ import 'package:fishing_diary/data/models/user_profile.dart';
 import 'package:fishing_diary/data/models/weather_api.dart';
 import 'package:fishing_diary/data/repositories/auth_failure.dart';
 import 'package:fishing_diary/data/repositories/auth_repository.dart';
+import 'package:fishing_diary/data/repositories/offline_photo_storage.dart';
 import 'package:fishing_diary/data/repositories/photo_storage_repository.dart';
 import 'package:fishing_diary/data/repositories/profile_repository.dart';
 import 'package:fishing_diary/data/repositories/settings_repository.dart';
@@ -171,6 +172,26 @@ class FakeTripsRepository implements TripsRepository {
     trips(userId).removeWhere((t) => t.id == tripId);
     _changed(userId);
   }
+
+  @override
+  Future<bool> replacePhoto(
+    String userId,
+    StoredPhoto pending,
+    StoredPhoto uploaded,
+  ) async {
+    _check();
+    final list = trips(userId);
+    var found = false;
+    for (var i = 0; i < list.length; i++) {
+      final updated = replaceCatchPhoto(list[i], pending, uploaded);
+      if (updated != null) {
+        list[i] = updated;
+        found = true;
+      }
+    }
+    if (found) _changed(userId);
+    return found;
+  }
 }
 
 /// In-memory [ProfileRepository] (Firestore `users/{uid}`).
@@ -211,15 +232,44 @@ class FakeProfileRepository implements ProfileRepository {
     _details[uid] = ProfileDetails(phone: details(uid).phone, photo: photo);
     _changes.add(uid);
   }
+
+  @override
+  Future<bool> replacePhoto(
+    String uid,
+    StoredPhoto pending,
+    StoredPhoto uploaded,
+  ) async {
+    if (details(uid).photo != pending) return false;
+    await savePhoto(uid, uploaded);
+    return true;
+  }
 }
 
-/// In-memory [PhotoStorageRepository]: remembers the stored files.
-/// [failUploads] makes uploads fail like a lost connection.
-class FakePhotoStorage implements PhotoStorageRepository {
+/// In-memory photo storage with an offline queue, like
+/// `OfflineFirstPhotoStorage`: [files] are in the "cloud", [queue] waits on
+/// the "device". [offline] queues new photos instead of uploading;
+/// [failUploads] makes the server refuse uploads.
+class FakePhotoStorage implements PhotoStorageRepository, PendingPhotoQueue {
   final files = <String, Uint8List>{};
+  final queue = <String, Uint8List>{};
+  final queuedAt = <String, DateTime>{};
   final deleted = <String>[];
   var failUploads = false;
+  var offline = false;
   var _next = 1;
+
+  static String urlOf(String path) => 'https://storage.test/$path';
+
+  StoredPhoto _put(String path, Uint8List bytes) {
+    if (offline) {
+      throw const StorageFailure('No internet connection.', isOffline: true);
+    }
+    if (failUploads) {
+      throw const StorageFailure("Couldn't upload the photo: server error.");
+    }
+    files[path] = bytes;
+    return StoredPhoto(url: urlOf(path), path: path);
+  }
 
   @override
   Future<StoredPhoto> upload({
@@ -227,20 +277,39 @@ class FakePhotoStorage implements PhotoStorageRepository {
     required String folder,
     required Uint8List bytes,
   }) async {
-    if (failUploads) {
-      throw const StorageFailure(
-        "Couldn't upload the photo: no internet connection.",
-      );
-    }
     final path = 'users/$userId/$folder/${_next++}.jpg';
-    files[path] = bytes;
-    return StoredPhoto(url: 'https://storage.test/$path', path: path);
+    if (offline) {
+      queue[path] = bytes;
+      queuedAt[path] = DateTime.now();
+      return StoredPhoto.pending(path);
+    }
+    return _put(path, bytes);
   }
 
   @override
   Future<void> delete(String path) async {
+    queue.remove(path);
     files.remove(path);
     deleted.add(path);
+  }
+
+  @override
+  Future<List<String>> pendingPaths() async => queue.keys.toList()..sort();
+
+  @override
+  Future<DateTime> pendingSince(String path) async => queuedAt[path]!;
+
+  @override
+  Future<Uint8List> readPending(String path) async => queue[path]!;
+
+  @override
+  Future<StoredPhoto> uploadPending(String path) async =>
+      _put(path, queue[path]!);
+
+  @override
+  Future<void> discardPending(String path) async {
+    queue.remove(path);
+    queuedAt.remove(path);
   }
 }
 
@@ -298,18 +367,22 @@ Widget testApp({
   AuthRepository? auth,
   TripsRepository? trips,
   ProfileRepository? profiles,
-  PhotoStorageRepository? photos,
+  FakePhotoStorage? photos,
   WeatherRepository? weather,
-}) => AppProviders(
-  auth: auth ?? FakeAuthRepository(),
-  trips: trips ?? FakeTripsRepository(),
-  profiles: profiles ?? FakeProfileRepository(),
-  photos: photos ?? FakePhotoStorage(),
-  photoCache: testPhotoCache(),
-  species: FakeSpeciesRepository(),
-  weather: weather ?? FakeWeatherRepository(),
-  settings: SettingsRepository(testPrefs),
-  analytics: const NoopAnalyticsService(),
-  crashes: const NoopCrashReporter(),
-  child: const TunetsApp(),
-);
+}) {
+  final storage = photos ?? FakePhotoStorage();
+  return AppProviders(
+    auth: auth ?? FakeAuthRepository(),
+    trips: trips ?? FakeTripsRepository(),
+    profiles: profiles ?? FakeProfileRepository(),
+    photos: storage,
+    photoQueue: storage,
+    photoCache: testPhotoCache(),
+    species: FakeSpeciesRepository(),
+    weather: weather ?? FakeWeatherRepository(),
+    settings: SettingsRepository(testPrefs),
+    analytics: const NoopAnalyticsService(),
+    crashes: const NoopCrashReporter(),
+    child: const TunetsApp(),
+  );
+}

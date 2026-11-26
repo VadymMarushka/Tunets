@@ -89,8 +89,11 @@ class PhotoUploadBloc extends Bloc<PhotoUploadEvent, PhotoUploadState> {
         folder: _folder,
         bytes: prepared,
       );
-      // Shown from the device cache right away, no download needed.
-      await _cache.put(photo.url, prepared).catchError((_) {});
+      // Shown from the device cache right away, no download needed. (A
+      // photo taken offline is shown from the upload queue instead.)
+      if (!photo.isPending) {
+        await _cache.put(photo.url, prepared).catchError((_) {});
+      }
       emit(PhotoUploaded(photo));
       if (previous != null) await _delete(previous);
     } on StorageFailure catch (e) {

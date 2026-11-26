@@ -32,9 +32,11 @@ final class ProfileState {
 
   bool get isLoading => user == null;
 
-  /// New account / Firestore data; the request in progress goes on.
+  /// New account / Firestore data; the request in progress goes on. The
+  /// last result is not carried over: it was shown already, and Firestore
+  /// sends a save back several times (device write, then server ack).
   ProfileState withUser(UserProfile? user) =>
-      ProfileState(user: user, action: action, result: result);
+      ProfileState(user: user, action: action);
 
   /// Starts [action]; the previous result is cleared.
   ProfileState busy(ProfileAction action) =>

@@ -32,6 +32,14 @@ abstract interface class ProfileRepository {
 
   /// Sets the profile photo; `null` removes it.
   Future<void> savePhoto(String uid, StoredPhoto? photo);
+
+  /// After an offline photo was uploaded: if [pending] is still the
+  /// profile photo, makes [uploaded] the photo. Returns whether it was.
+  Future<bool> replacePhoto(
+    String uid,
+    StoredPhoto pending,
+    StoredPhoto uploaded,
+  );
 }
 
 class FirestoreProfileRepository implements ProfileRepository {
@@ -112,6 +120,18 @@ class FirestoreProfileRepository implements ProfileRepository {
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true)),
     );
+  }
+
+  @override
+  Future<bool> replacePhoto(
+    String uid,
+    StoredPhoto pending,
+    StoredPhoto uploaded,
+  ) async {
+    final data = (await _doc(uid).get()).data();
+    if (data == null || data['photoUrl'] != pending.url) return false;
+    await savePhoto(uid, uploaded);
+    return true;
   }
 
   /// See `FirestoreTripsRepository._write`: the device cache is updated at

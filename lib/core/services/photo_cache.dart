@@ -7,6 +7,8 @@ import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../data/models/stored_photo.dart';
+
 /// Keeps downloaded photos on the device, so photos seen once also show
 /// offline: `<app support dir>/photo_cache/<sha1 of the URL>.jpg`.
 ///
@@ -42,6 +44,22 @@ class PhotoCache {
   }
 
   Future<File> _get(String url) async {
+    // A photo taken offline: shown from the upload queue on the device.
+    final pendingPath = StoredPhoto.pendingPathOf(url);
+    if (pendingPath != null) {
+      final dir = await _directory();
+      final file = File(
+        [
+          dir.path,
+          StoredPhoto.pendingFolder,
+          ...pendingPath.split('/'),
+        ].join(Platform.pathSeparator),
+      );
+      if (!await file.exists()) {
+        throw FileSystemException('Waiting photo not found', file.path);
+      }
+      return file;
+    }
     final file = await _fileFor(url);
     if (await file.exists()) return file;
     await file.parent.create(recursive: true);

@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../models/catch_entry.dart';
+import '../models/stored_photo.dart';
 import '../models/trip.dart';
 
 /// A trips operation failed (no access, damaged data, disk error…).
@@ -54,6 +56,36 @@ abstract interface class TripsRepository {
   Future<void> updateTrip(String userId, Trip trip);
 
   Future<void> deleteTrip(String userId, String tripId);
+
+  /// After an offline photo was uploaded: points every catch that shows
+  /// [pending] to [uploaded]. Returns whether any trip used [pending].
+  Future<bool> replacePhoto(
+    String userId,
+    StoredPhoto pending,
+    StoredPhoto uploaded,
+  );
+}
+
+/// [trip] with the catch photo [from] replaced by [to]; `null` when the
+/// trip doesn't use [from].
+Trip? replaceCatchPhoto(Trip trip, StoredPhoto from, StoredPhoto to) {
+  var found = false;
+  final catches = [
+    for (final c in trip.catches)
+      if (c.photo == from)
+        (() {
+          found = true;
+          return CatchEntry(
+            species: c.species,
+            weightKg: c.weightKg,
+            count: c.count,
+            photo: to,
+          );
+        })()
+      else
+        c,
+  ];
+  return found ? trip.copyWith(catches: catches) : null;
 }
 
 /// [TripsRepository] on Cloud Firestore: `users/{uid}/trips/{tripId}`.
@@ -127,6 +159,28 @@ class FirestoreTripsRepository implements TripsRepository {
   @override
   Future<void> deleteTrip(String userId, String tripId) async {
     _write(_trips(userId).doc(tripId).delete());
+  }
+
+  @override
+  Future<bool> replacePhoto(
+    String userId,
+    StoredPhoto pending,
+    StoredPhoto uploaded,
+  ) async {
+    final snapshot = await _trips(userId).get();
+    var found = false;
+    for (final doc in snapshot.docs) {
+      final updated = replaceCatchPhoto(doc.data(), pending, uploaded);
+      if (updated == null) continue;
+      found = true;
+      _write(
+        doc.reference.update({
+          'catches': [for (final c in updated.catches) c.toJson()],
+          'updatedAt': FieldValue.serverTimestamp(),
+        }),
+      );
+    }
+    return found;
   }
 
   /// A Firestore write applies to the device cache at once (the list
@@ -232,6 +286,25 @@ class LocalTripsRepository implements TripsRepository {
   @override
   Future<void> deleteTrip(String userId, String tripId) =>
       _change(userId, (trips) => trips.removeWhere((t) => t.id == tripId));
+
+  @override
+  Future<bool> replacePhoto(
+    String userId,
+    StoredPhoto pending,
+    StoredPhoto uploaded,
+  ) async {
+    var found = false;
+    await _change(userId, (trips) {
+      for (var i = 0; i < trips.length; i++) {
+        final updated = replaceCatchPhoto(trips[i], pending, uploaded);
+        if (updated != null) {
+          trips[i] = updated;
+          found = true;
+        }
+      }
+    });
+    return found;
+  }
 
   Future<void> _change(
     String userId,

@@ -65,6 +65,9 @@ class PhotoSlot extends StatelessWidget {
         PhotoUploaded(:final photo) => _Row(
           photoUrl: photo.url,
           dragging: dragging,
+          // Taken offline: kept on the device until the network is back.
+          message: photo.isPending ? AppStrings.photoWaitingUpload : null,
+          leading: photo.isPending ? Icon(AppIcons.offline, size: 18) : null,
           actions: [
             AppButton.secondary(
               label: AppStrings.replacePhoto,

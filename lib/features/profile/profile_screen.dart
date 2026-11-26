@@ -30,6 +30,7 @@ import '../../core/widgets/photo_pickers.dart';
 import '../../core/widgets/progress.dart';
 import '../../core/widgets/section_header.dart';
 import '../../data/models/user_profile.dart';
+import '../photos/bloc/photo_sync_bloc.dart';
 import '../photos/bloc/photo_upload_bloc.dart';
 import 'bloc/profile_bloc.dart';
 
@@ -290,6 +291,9 @@ class _PersonalInfoSectionState extends State<_PersonalInfoSection> {
   void _onUploadChanged(BuildContext context, PhotoUploadState state) {
     if (state is PhotoUploaded) {
       context.read<ProfileBloc>().add(ProfilePhotoChanged(state.photo));
+      if (state.photo.isPending) {
+        context.read<PhotoSyncBloc>().add(const PhotoSyncRequested());
+      }
       _upload?.close();
       setState(() => _upload = null);
     }
