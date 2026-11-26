@@ -12,6 +12,8 @@ import '../theme/app_spacing.dart';
 import '../theme/app_text_styles.dart';
 import '../utils/formatters.dart';
 import 'app_text_field.dart';
+import 'fluent/date_picker.dart' as fp;
+import 'fluent/time_picker.dart' as fp;
 
 /// Single-choice dropdown: Material dropdown on Android, ComboBox on Windows.
 class AppSelectField extends StatelessWidget {
@@ -91,7 +93,7 @@ class AppDateField extends StatelessWidget {
     if (PlatformStyle.isFluent) {
       return FieldLabel(
         label: label,
-        child: fl.DatePicker(
+        child: fp.DatePicker(
           selected: value,
           onChanged: onChanged,
           endDate: DateTime(2100),
@@ -147,9 +149,9 @@ class AppTimeField extends StatelessWidget {
     if (PlatformStyle.isFluent) {
       return FieldLabel(
         label: label,
-        child: fl.TimePicker(
+        child: fp.TimePicker(
           selected: value,
-          hourFormat: fl.HourFormat.HH,
+          hourFormat: fp.HourFormat.HH,
           onChanged: onChanged,
         ),
       );
