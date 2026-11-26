@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
+import 'cached_photo.dart';
 
 /// App logo from the design mockup: white fish on a rounded teal tile.
 /// The same drawing is used for the launcher icons (assets/icon).
@@ -188,14 +189,12 @@ class UserAvatar extends StatelessWidget {
     final url = photoUrl;
     if (url == null || url.isEmpty) return _placeholder(context);
     return ClipOval(
-      child: Image.network(
-        url,
+      child: CachedPhoto(
+        url: url,
         width: size,
         height: size,
-        fit: BoxFit.cover,
-        loadingBuilder: (context, child, progress) =>
-            progress == null ? child : _placeholder(context),
-        errorBuilder: (context, error, stack) => _placeholder(context),
+        placeholder: _placeholder(context),
+        semanticLabel: 'Profile photo',
       ),
     );
   }
@@ -228,15 +227,31 @@ class UserAvatar extends StatelessWidget {
   }
 }
 
-/// Catch / trip thumbnail. Real photos arrive with media upload (FR-5) in a
-/// later lab; until then a water-colored tile with a fish glyph is shown.
+/// Catch / trip thumbnail: the catch photo ([photoUrl]) when there is one,
+/// otherwise a water-colored tile with a fish glyph.
 class FishThumbnail extends StatelessWidget {
-  const FishThumbnail({super.key, this.size = 56});
+  const FishThumbnail({super.key, this.size = 56, this.photoUrl});
 
   final double size;
+  final String? photoUrl;
 
   @override
   Widget build(BuildContext context) {
+    final url = photoUrl;
+    if (url == null) return _tile(context);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(AppRadius.small * 2),
+      child: CachedPhoto(
+        url: url,
+        width: size,
+        height: size,
+        placeholder: _tile(context),
+        semanticLabel: 'Catch photo',
+      ),
+    );
+  }
+
+  Widget _tile(BuildContext context) {
     final palette = AppPalette.of(context);
     return Container(
       width: size,
@@ -255,24 +270,36 @@ class FishThumbnail extends StatelessWidget {
   }
 }
 
-/// Wide trip photo used on the details screen.
+/// Wide trip photo used on the details screen: the trip's first catch
+/// photo ([photoUrl]); without one, the mockup's decorative water picture.
 class TripPhoto extends StatelessWidget {
-  const TripPhoto({super.key, this.height = 160, this.width});
+  const TripPhoto({super.key, this.height = 160, this.width, this.photoUrl});
 
   final double height;
   final double? width;
+  final String? photoUrl;
 
   @override
   Widget build(BuildContext context) {
+    final decoration = Image.asset(
+      'assets/images/fishing.jpg',
+      height: height,
+      width: width ?? double.infinity,
+      fit: BoxFit.cover,
+      semanticLabel: 'Trip photo',
+    );
+    final url = photoUrl;
     return ClipRRect(
       borderRadius: BorderRadius.circular(AppRadius.fluent),
-      child: Image.asset(
-        'assets/images/fishing.jpg',
-        height: height,
-        width: width ?? double.infinity,
-        fit: BoxFit.cover,
-        semanticLabel: 'Trip photo',
-      ),
+      child: url == null
+          ? decoration
+          : CachedPhoto(
+              url: url,
+              height: height,
+              width: width ?? double.infinity,
+              placeholder: decoration,
+              semanticLabel: 'Catch photo',
+            ),
     );
   }
 }

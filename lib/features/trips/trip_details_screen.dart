@@ -3,6 +3,7 @@
 // In `isFluent ? a : b` expressions, `a` is the Windows value, `b` the Android one.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../app/app_routes.dart';
@@ -19,15 +20,17 @@ import '../../core/widgets/app_page.dart';
 import '../../core/widgets/brand.dart';
 import '../../core/widgets/dialogs.dart';
 import '../../core/widgets/info_chips.dart';
+import '../../core/widgets/photo_viewer.dart';
 import '../../core/widgets/section_header.dart';
 import '../../core/widgets/stat_tile.dart';
 import '../../data/models/catch_entry.dart';
 import '../../data/models/trip.dart';
 import 'bloc/trips_bloc.dart';
 import 'trip_form_screen.dart';
+import 'trip_share.dart';
 
-/// Asks for confirmation and deletes [trip] (FR-4) through [TripsBloc].
-/// Returns whether the user confirmed.
+/// Asks for confirmation and deletes [trip] (FR-4) with its catch photos
+/// through [TripsBloc]. Returns whether the user confirmed.
 Future<bool> confirmDeleteTrip(BuildContext context, Trip trip) async {
   final confirmed = await showConfirmDialog(
     context,
@@ -36,7 +39,7 @@ Future<bool> confirmDeleteTrip(BuildContext context, Trip trip) async {
     confirmLabel: AppStrings.delete,
   );
   if (confirmed && context.mounted) {
-    context.read<TripsBloc>().add(TripDeleted(trip.id));
+    context.read<TripsBloc>().add(TripDeleted(trip));
     showNotice(context, AppStrings.tripDeleted);
   }
   return confirmed;
@@ -65,10 +68,17 @@ class TripDetailsScreen extends StatelessWidget {
       }
     }
 
-    return AppPage(
+    final page = AppPage(
       title: PlatformStyle.isFluent ? trip.waterBody : AppStrings.tripDetails,
       parentTitle: AppStrings.navTrips,
       actions: [
+        // Android (Material 3) only: system share sheet (LR2 extra).
+        if (!PlatformStyle.isFluent)
+          PageAction(
+            label: AppStrings.share,
+            icon: AppIcons.share,
+            onPressed: () => shareTrip(context, trip),
+          ),
         PageAction(
           label: AppStrings.edit,
           icon: AppIcons.edit,
@@ -116,6 +126,16 @@ class TripDetailsScreen extends StatelessWidget {
           ),
         ),
       ),
+    );
+    if (!PlatformStyle.isFluent) return page;
+    // Windows (Fluent): Del deletes the trip, Ctrl+E edits it (LR2
+    // keyboard shortcuts).
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.delete): delete,
+        const SingleActivator(LogicalKeyboardKey.keyE, control: true): edit,
+      },
+      child: Focus(autofocus: true, child: page),
     );
   }
 }
@@ -183,6 +203,11 @@ class _Overview extends StatelessWidget {
   final Trip trip;
   final bool showTitle;
 
+  String? get _firstPhoto {
+    final photos = trip.photos;
+    return photos.isEmpty ? null : photos.first.url;
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
@@ -205,7 +230,7 @@ class _Overview extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const TripPhoto(height: 140),
+            TripPhoto(height: 140, photoUrl: _firstPhoto),
             Padding(
               padding: const EdgeInsets.all(AppSpacing.m),
               child: Column(
@@ -231,7 +256,7 @@ class _Overview extends StatelessWidget {
       padding: const EdgeInsets.all(AppSpacing.sm),
       child: Row(
         children: [
-          const TripPhoto(height: 56, width: 96),
+          TripPhoto(height: 56, width: 96, photoUrl: _firstPhoto),
           const SizedBox(width: AppSpacing.m),
           Expanded(
             child: Column(
@@ -378,7 +403,21 @@ class _CatchTile extends StatelessWidget {
       padding: const EdgeInsets.all(AppSpacing.sm),
       child: Row(
         children: [
-          const FishThumbnail(size: 48),
+          if (entry.photo case final photo?)
+            // Tap: the photo full screen (from the device cache).
+            Semantics(
+              button: true,
+              label: AppStrings.openPhoto,
+              child: GestureDetector(
+                onTap: () => showPhotoViewer(context, photo.url),
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: FishThumbnail(size: 48, photoUrl: photo.url),
+                ),
+              ),
+            )
+          else
+            const FishThumbnail(size: 48),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Column(

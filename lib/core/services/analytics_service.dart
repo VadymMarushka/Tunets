@@ -22,6 +22,9 @@ abstract final class AnalyticsEvents {
   static const profilePhotoChanged = 'profile_photo_changed';
   static const passwordChanged = 'password_changed';
   static const signOut = 'sign_out';
+  static const tripCreated = 'trip_created';
+  static const tripUpdated = 'trip_updated';
+  static const weatherFilled = 'weather_filled';
 }
 
 // ===== Android (Material 3) =====

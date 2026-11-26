@@ -1,19 +1,10 @@
-import '../models/catch_entry.dart';
-import '../models/trip.dart';
+import 'package:fishing_diary/data/models/catch_entry.dart';
+import 'package:fishing_diary/data/models/trip.dart';
 
-/// Hardcoded data: demo trips for a new user and reference lists.
-/// The user comes from Firebase Authentication since LR4.
+/// Test data: demo trips and a species list. Since LR6 the app has no
+/// hardcoded data (trips and species come from Cloud Firestore); tests use
+/// this instead.
 abstract final class MockData {
-  /// Water bodies offered while typing in the trip form ("Sh" → "Shatsk
-  /// Pond").
-  // TODO(LR6): load the water bodies from the database (Firestore) instead
-  // of this hardcoded list.
-  static const waterBodySuggestions = [
-    'Dnister River',
-    'Lake Svitiaz',
-    'Shatsk Pond',
-  ];
-
   static const species = [
     'Pike',
     'Perch',
@@ -23,8 +14,6 @@ abstract final class MockData {
     'Carp',
     'Crucian carp',
   ];
-
-  static const windDirections = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 
   static final trips = <Trip>[
     Trip(

@@ -4,6 +4,8 @@
 
 import 'package:fluent_ui/fluent_ui.dart' as fl;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../platform/platform_style.dart';
 import '../strings/app_strings.dart';
@@ -13,27 +15,39 @@ import '../theme/app_spacing.dart';
 import '../theme/app_text_styles.dart';
 import 'app_button.dart';
 import 'dashed_border.dart';
-import 'dialogs.dart';
+import 'photo_pickers.dart';
 
 /// What the user chose in the "Change photo" picker.
-enum ProfilePhotoAction { remove }
+sealed class ProfilePhotoChoice {
+  const ProfilePhotoChoice();
+}
+
+/// A new image to upload as the profile photo.
+final class NewProfilePhoto extends ProfilePhotoChoice {
+  const NewProfilePhoto(this.bytes);
+
+  final Uint8List bytes;
+}
+
+/// "Remove photo": back to the letter avatar.
+final class RemoveProfilePhoto extends ProfilePhotoChoice {
+  const RemoveProfilePhoto();
+}
 
 /// "Change photo" for the profile (FR-5), as in the LR2 mockup:
 ///
 /// * Android: bottom sheet with Camera, Gallery and Remove photo;
-/// * Windows: dialog with a drop zone ("Drag an image here", Browse files…).
+/// * Windows: dialog with a drop zone ("Drag an image here",
+///   Browse files…), a preview of the chosen image and Save.
 ///
-/// Uploading own images needs cloud storage, which comes in the next lab,
-/// so Camera / Gallery / Browse only say so. Returns
-/// [ProfilePhotoAction.remove] when the user removes the current photo,
-/// `null` otherwise.
-Future<ProfilePhotoAction?> showProfilePhotoPicker(
+/// Returns `null` when cancelled. Uploading is up to the caller.
+Future<ProfilePhotoChoice?> showProfilePhotoPicker(
   BuildContext context, {
   required bool hasPhoto,
 }) async {
   // ----- Windows (Fluent); the Android (Material 3) version follows -----
   if (PlatformStyle.isFluent) {
-    return fl.showDialog<ProfilePhotoAction>(
+    return fl.showDialog<ProfilePhotoChoice>(
       context: context,
       builder: (context) => _FluentPhotoDialog(hasPhoto: hasPhoto),
     );
@@ -62,12 +76,12 @@ Future<ProfilePhotoAction?> showProfilePhotoPicker(
           ListTile(
             leading: Icon(AppIcons.camera),
             title: const Text(AppStrings.camera),
-            onTap: () => Navigator.of(context).pop(_SheetChoice.upload),
+            onTap: () => Navigator.of(context).pop(_SheetChoice.camera),
           ),
           ListTile(
             leading: Icon(AppIcons.gallery),
             title: const Text(AppStrings.gallery),
-            onTap: () => Navigator.of(context).pop(_SheetChoice.upload),
+            onTap: () => Navigator.of(context).pop(_SheetChoice.gallery),
           ),
           if (hasPhoto)
             ListTile(
@@ -82,38 +96,47 @@ Future<ProfilePhotoAction?> showProfilePhotoPicker(
       ),
     ),
   );
+  if (!context.mounted) return null;
+  final Uint8List? bytes;
   switch (choice) {
-    case _SheetChoice.remove:
-      return ProfilePhotoAction.remove;
-    case _SheetChoice.upload:
-      if (context.mounted) {
-        showNotice(
-          context,
-          AppStrings.photoNotAvailable,
-          kind: NoticeKind.info,
-        );
-      }
-      return null;
     case null:
       return null;
+    case _SheetChoice.remove:
+      return const RemoveProfilePhoto();
+    case _SheetChoice.camera:
+      bytes = await pickPhoto(context, ImageSource.camera);
+    case _SheetChoice.gallery:
+      bytes = await pickPhoto(context, ImageSource.gallery);
   }
+  return bytes == null ? null : NewProfilePhoto(bytes);
 }
 
-enum _SheetChoice { upload, remove }
+enum _SheetChoice { camera, gallery, remove }
 
 // ===== Windows (Fluent) =====
 
-class _FluentPhotoDialog extends StatelessWidget {
+class _FluentPhotoDialog extends StatefulWidget {
   const _FluentPhotoDialog({required this.hasPhoto});
 
   final bool hasPhoto;
 
-  void _browse(BuildContext context) =>
-      showNotice(context, AppStrings.photoNotAvailable, kind: NoticeKind.info);
+  @override
+  State<_FluentPhotoDialog> createState() => _FluentPhotoDialogState();
+}
+
+class _FluentPhotoDialogState extends State<_FluentPhotoDialog> {
+  /// The image chosen in this dialog (shown as a preview until Save).
+  Uint8List? _picked;
+
+  Future<void> _browse() async {
+    final bytes = await pickPhoto(context, ImageSource.gallery);
+    if (bytes != null && mounted) setState(() => _picked = bytes);
+  }
 
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
+    final picked = _picked;
     return fl.ContentDialog(
       constraints: const BoxConstraints(maxWidth: AppSizes.dialogWidth),
       title: const Text(AppStrings.changePhoto),
@@ -126,53 +149,68 @@ class _FluentPhotoDialog extends StatelessWidget {
             style: AppTextStyles.secondary(context),
           ),
           const SizedBox(height: 20),
-          // Drop zone (mockup .f-dropzone): dashed frame, opens the file
-          // picker on click.
-          fl.HoverButton(
-            onPressed: () => _browse(context),
-            cursor: SystemMouseCursors.click,
-            builder: (context, states) => CustomPaint(
-              painter: DashedBorderPainter(
-                color: states.isHovered
-                    ? palette.primary
-                    : palette.secondaryText,
-                radius: AppRadius.fluent,
-              ),
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 160),
-                padding: const EdgeInsets.all(AppSpacing.m),
-                decoration: BoxDecoration(
-                  color: states.isHovered
-                      ? Color.alphaBlend(palette.subtleHover, palette.surface2)
-                      : palette.surface2,
-                  borderRadius: BorderRadius.circular(AppRadius.fluent),
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(AppIcons.upload, size: 32, color: palette.primary),
-                    const SizedBox(height: AppSpacing.s),
-                    Text(
-                      AppStrings.dragImageHere,
-                      style: AppTextStyles.body(context),
+          // Drop zone (mockup .f-dropzone): dashed frame, accepts a file
+          // dragged from Explorer, opens the file dialog on click.
+          PhotoDropTarget(
+            onDropped: (bytes) => setState(() => _picked = bytes),
+            builder: (context, dragging) => fl.HoverButton(
+              onPressed: _browse,
+              cursor: SystemMouseCursors.click,
+              builder: (context, states) {
+                final active = dragging || states.isHovered;
+                return CustomPaint(
+                  painter: DashedBorderPainter(
+                    color: active ? palette.primary : palette.secondaryText,
+                    radius: AppRadius.fluent,
+                  ),
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 160),
+                    padding: const EdgeInsets.all(AppSpacing.m),
+                    decoration: BoxDecoration(
+                      color: active
+                          ? Color.alphaBlend(
+                              palette.subtleHover,
+                              palette.surface2,
+                            )
+                          : palette.surface2,
+                      borderRadius: BorderRadius.circular(AppRadius.fluent),
                     ),
-                    const SizedBox(height: AppSpacing.s),
-                    Text(
-                      AppStrings.photoRequirements,
-                      style: AppTextStyles.caption(context),
-                    ),
-                    const SizedBox(height: AppSpacing.m),
-                    AppButton.secondary(
-                      label: AppStrings.browseFilesButton,
-                      icon: AppIcons.gallery,
-                      onPressed: () => _browse(context),
-                    ),
-                  ],
-                ),
-              ),
+                    child: picked != null
+                        ? _Preview(bytes: picked, onChange: _browse)
+                        : Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                AppIcons.upload,
+                                size: 32,
+                                color: palette.primary,
+                              ),
+                              const SizedBox(height: AppSpacing.s),
+                              Text(
+                                dragging
+                                    ? AppStrings.dropImageHere
+                                    : AppStrings.dragImageHere,
+                                style: AppTextStyles.body(context),
+                              ),
+                              const SizedBox(height: AppSpacing.s),
+                              Text(
+                                AppStrings.photoRequirements,
+                                style: AppTextStyles.caption(context),
+                              ),
+                              const SizedBox(height: AppSpacing.m),
+                              AppButton.secondary(
+                                label: AppStrings.browseFilesButton,
+                                icon: AppIcons.gallery,
+                                onPressed: _browse,
+                              ),
+                            ],
+                          ),
+                  ),
+                );
+              },
             ),
           ),
-          if (hasPhoto) ...[
+          if (widget.hasPhoto) ...[
             // Not in the mockup: needed to go back to the letter avatar.
             const SizedBox(height: AppSpacing.sm),
             AppButton.danger(
@@ -180,21 +218,56 @@ class _FluentPhotoDialog extends StatelessWidget {
               icon: AppIcons.delete,
               expand: true,
               onPressed: () =>
-                  Navigator.of(context).pop(ProfilePhotoAction.remove),
+                  Navigator.of(context).pop(const RemoveProfilePhoto()),
             ),
           ],
         ],
       ),
       actions: [
-        // No image can be picked yet (next lab), so Save just closes the
-        // dialog without changes, as in the mockup.
         fl.FilledButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: picked == null
+              ? null
+              : () => Navigator.of(context).pop(NewProfilePhoto(picked)),
           child: const Text(AppStrings.save),
         ),
         fl.Button(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text(AppStrings.cancel),
+        ),
+      ],
+    );
+  }
+}
+
+/// The chosen image, round as it will look, with "Browse files…" to pick
+/// another one.
+class _Preview extends StatelessWidget {
+  const _Preview({required this.bytes, required this.onChange});
+
+  final Uint8List bytes;
+  final VoidCallback onChange;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        ClipOval(
+          child: Image.memory(
+            bytes,
+            width: 96,
+            height: 96,
+            fit: BoxFit.cover,
+            // Not an image after all: the upload will report it.
+            errorBuilder: (_, _, _) =>
+                const SizedBox.square(dimension: 96, child: Icon(Icons.image)),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.m),
+        AppButton.secondary(
+          label: AppStrings.browseFilesButton,
+          icon: AppIcons.gallery,
+          onPressed: onChange,
         ),
       ],
     );

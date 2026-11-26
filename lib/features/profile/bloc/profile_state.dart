@@ -1,7 +1,7 @@
 part of 'profile_bloc.dart';
 
 /// Request in progress (its button shows a spinner).
-enum ProfileAction { none, savingName, changingPhoto, changingPassword }
+enum ProfileAction { none, saving, changingPhoto, changingPassword }
 
 /// Outcome of the last request, shown once as a notice.
 final class ProfileResult {
@@ -31,6 +31,10 @@ final class ProfileState {
   final ProfileResult? result;
 
   bool get isLoading => user == null;
+
+  /// New account / Firestore data; the request in progress goes on.
+  ProfileState withUser(UserProfile? user) =>
+      ProfileState(user: user, action: action, result: result);
 
   /// Starts [action]; the previous result is cleared.
   ProfileState busy(ProfileAction action) =>

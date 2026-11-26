@@ -120,15 +120,44 @@ class WeatherChips extends StatelessWidget {
   }
 }
 
-/// Pill showing the sync state (visibility of system status — Nielsen #1).
-class SyncBadge extends StatelessWidget {
-  const SyncBadge({super.key, this.synced = true});
+/// Cloud sync state of the user's data.
+enum SyncStatus {
+  /// Everything is on the server.
+  synced,
 
-  final bool synced;
+  /// Online, but some changes haven't reached the server yet.
+  pending,
+
+  /// The server can't be reached; the device copy is shown.
+  offline,
+}
+
+/// Pill showing the sync state (visibility of system status — Nielsen #1).
+/// Hover (Windows) or long-press (Android) explains a non-synced state.
+class SyncBadge extends StatelessWidget {
+  const SyncBadge({super.key, this.status = SyncStatus.synced});
+
+  final SyncStatus status;
 
   @override
   Widget build(BuildContext context) {
+    final badge = _badge(context);
+    return switch (status) {
+      SyncStatus.synced => badge,
+      SyncStatus.pending => Tooltip(
+        message: AppStrings.syncingHint,
+        child: badge,
+      ),
+      SyncStatus.offline => Tooltip(
+        message: AppStrings.offlineHint,
+        child: badge,
+      ),
+    };
+  }
+
+  Widget _badge(BuildContext context) {
     final palette = AppPalette.of(context);
+    final synced = status == SyncStatus.synced;
     final color = synced ? palette.onSurface : palette.warning;
     return Container(
       padding: const EdgeInsets.symmetric(
@@ -152,7 +181,11 @@ class SyncBadge extends StatelessWidget {
           ),
           const SizedBox(width: AppSpacing.xs),
           Text(
-            synced ? AppStrings.synced : AppStrings.offline,
+            switch (status) {
+              SyncStatus.synced => AppStrings.synced,
+              SyncStatus.pending => AppStrings.syncing,
+              SyncStatus.offline => AppStrings.offline,
+            },
             style: AppTextStyles.caption(context)
                 .copyWith(color: color, fontWeight: FontWeight.w600),
           ),

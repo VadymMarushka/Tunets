@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:fishing_diary/data/models/catch_entry.dart';
+import 'package:fishing_diary/data/models/stored_photo.dart';
 import 'package:fishing_diary/data/models/trip.dart';
 import 'package:fishing_diary/data/repositories/settings_repository.dart';
 import 'package:fishing_diary/data/repositories/trips_repository.dart';
@@ -9,7 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fakes.dart';
 
-/// Data kept on the device: trips in a JSON file per user, the theme in
+/// Data kept on the device: trips in a JSON file per user (LR5; the
+/// offline-only variant of the trips repository since LR6), the theme in
 /// SharedPreferences.
 void main() {
   final seed = [
@@ -45,15 +47,19 @@ void main() {
     File fileOf(String uid) =>
         File('${dir.path}${Platform.pathSeparator}trips_$uid.json');
 
+    /// The current list, as the app's stream delivers it on listen.
+    Future<List<Trip>> load(LocalTripsRepository repo, String uid) async =>
+        (await repo.watchTrips(uid).first).trips;
+
     test('first load returns the demo trips and creates the file', () async {
-      final trips = await open().loadTrips('u1');
+      final trips = await load(open(), 'u1');
       expect(trips.map((t) => t.id), ['seed-1']);
       expect(fileOf('u1').existsSync(), isTrue);
     });
 
     test('saved trips survive a restart, every field intact', () async {
       final trip = Trip(
-        id: 'new',
+        id: '',
         dateTime: DateTime(2026, 11, 10, 7, 45),
         waterBody: 'Dnister River',
         weather: const Weather(
@@ -64,16 +70,28 @@ void main() {
         ),
         tackle: const ['Feeder 3.6 m', 'Hook #10'],
         catches: const [
-          CatchEntry(species: 'Roach', weightKg: 0.25, count: 7),
+          CatchEntry(
+            species: 'Roach',
+            weightKg: 0.25,
+            count: 7,
+            photo: StoredPhoto(
+              url: 'https://storage.test/users/u1/catches/1.jpg',
+              path: 'users/u1/catches/1.jpg',
+            ),
+          ),
           CatchEntry(species: 'Bream', weightKg: 1.4, count: 1),
         ],
         notes: 'Ice on the bank.',
       );
-      await open().saveTrip('u1', trip);
+      final added = await open().addTrip('u1', trip);
+      expect(added.id, isNot(isEmpty));
 
-      final loaded = (await open().loadTrips('u1'))
-          .firstWhere((t) => t.id == 'new');
-      expect(loaded.toJson(), trip.toJson());
+      final loaded = (await load(
+        open(),
+        'u1',
+      )).firstWhere((t) => t.id == added.id);
+      expect(loaded.toJson(), added.toJson());
+      expect(loaded.catches.first.photo?.path, 'users/u1/catches/1.jpg');
       expect(loaded.totalKg, closeTo(3.15, 1e-9));
     });
 
@@ -83,27 +101,42 @@ void main() {
         ...seed.first.toJson(),
         'waterBody': 'Shatsk Pond',
       });
-      await repo.saveTrip('u1', edited);
-      var trips = await open().loadTrips('u1');
+      await repo.updateTrip('u1', edited);
+      var trips = await load(open(), 'u1');
       expect(trips, hasLength(1));
       expect(trips.single.waterBody, 'Shatsk Pond');
 
       await repo.deleteTrip('u1', 'seed-1');
-      trips = await open().loadTrips('u1');
+      trips = await load(open(), 'u1');
       expect(trips, isEmpty);
     });
 
     test('each user has a separate file', () async {
       final repo = open();
       await repo.deleteTrip('u1', 'seed-1');
-      expect(await repo.loadTrips('u1'), isEmpty);
-      expect((await repo.loadTrips('u2')).map((t) => t.id), ['seed-1']);
+      expect(await load(repo, 'u1'), isEmpty);
+      expect((await load(repo, 'u2')).map((t) => t.id), ['seed-1']);
       expect(fileOf('u2').existsSync(), isTrue);
     });
 
     test('a damaged file is reported as TripsFailure', () async {
       await fileOf('u1').writeAsString('{not json');
-      expect(open().loadTrips('u1'), throwsA(isA<TripsFailure>()));
+      expect(load(open(), 'u1'), throwsA(isA<TripsFailure>()));
+    });
+
+    test('the stream sends the new list after every change', () async {
+      final repo = open();
+      final lists = repo
+          .watchTrips('u1')
+          .map((s) => [for (final t in s.trips) t.id])
+          .take(2)
+          .toList();
+      await Future<void>.delayed(Duration.zero);
+      await repo.deleteTrip('u1', 'seed-1');
+      expect(await lists, [
+        ['seed-1'],
+        <String>[],
+      ]);
     });
   });
 

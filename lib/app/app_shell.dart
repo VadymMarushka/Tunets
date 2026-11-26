@@ -4,6 +4,7 @@
 
 import 'package:fluent_ui/fluent_ui.dart' as fl;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../core/platform/platform_style.dart';
@@ -18,6 +19,7 @@ import '../core/widgets/dialogs.dart';
 import '../features/home/home_screen.dart';
 import '../features/profile/profile_screen.dart';
 import '../features/trips/bloc/trips_bloc.dart';
+import '../features/trips/trip_form_screen.dart';
 import '../features/trips/trips_screen.dart';
 import 'app_routes.dart';
 import 'bloc/auth_bloc.dart';
@@ -149,11 +151,22 @@ class _AppShellState extends State<AppShell> {
         listener: (context, state) =>
             showNotice(context, state.error!, kind: NoticeKind.error),
         child: PlatformStyle.isFluent
-            ? _buildFluent(context)
+            ? _withShortcuts(_buildFluent(context))
             : _buildMaterial(context),
       ),
     );
   }
+
+  /// Windows (Fluent): Ctrl+N opens a new trip from any tab (LR2
+  /// keyboard shortcuts). Pages opened over the shell (the form) have the
+  /// focus, so the shortcut doesn't fire there.
+  Widget _withShortcuts(Widget child) => CallbackShortcuts(
+    bindings: {
+      const SingleActivator(LogicalKeyboardKey.keyN, control: true): () =>
+          context.pushFullScreen(const TripFormScreen()),
+    },
+    child: Focus(autofocus: true, child: child),
+  );
 
   // ===== Android (Material 3) =====
 

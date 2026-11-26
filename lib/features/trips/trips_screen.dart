@@ -4,6 +4,7 @@
 
 import 'package:fluent_ui/fluent_ui.dart' as fl;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../app/app_routes.dart';
@@ -100,23 +101,35 @@ class _TripsScreenState extends State<TripsScreen> {
               if (!masterDetail) return list;
 
               final selected = _selectedTrip(trips);
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(width: AppSizes.masterPane, child: list),
-                  Expanded(
-                    child: selected == null
-                        ? const EmptyState(
-                            icon: Icon(Icons.touch_app_outlined),
-                            title: AppStrings.tripDetails,
-                            message: AppStrings.selectTripHint,
-                          )
-                        : _DetailsPane(
-                            trip: selected,
-                            onEdit: () => _openForm(selected),
-                          ),
+              // Windows (Fluent): Del deletes the selected trip (LR2
+              // keyboard shortcuts); text fields keep Del for themselves.
+              return CallbackShortcuts(
+                bindings: {
+                  const SingleActivator(LogicalKeyboardKey.delete): () {
+                    if (selected != null) confirmDeleteTrip(context, selected);
+                  },
+                },
+                child: Focus(
+                  autofocus: true,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(width: AppSizes.masterPane, child: list),
+                      Expanded(
+                        child: selected == null
+                            ? const EmptyState(
+                                icon: Icon(Icons.touch_app_outlined),
+                                title: AppStrings.tripDetails,
+                                message: AppStrings.selectTripHint,
+                              )
+                            : _DetailsPane(
+                                trip: selected,
+                                onEdit: () => _openForm(selected),
+                              ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               );
             },
           );

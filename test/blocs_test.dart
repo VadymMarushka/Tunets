@@ -1,17 +1,28 @@
+import 'dart:typed_data';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:fishing_diary/app/bloc/auth_bloc.dart';
 import 'package:fishing_diary/app/bloc/theme_bloc.dart';
 import 'package:fishing_diary/core/services/analytics_service.dart';
 import 'package:fishing_diary/core/services/crash_reporter.dart';
+import 'package:fishing_diary/data/models/catch_entry.dart';
+import 'package:fishing_diary/data/models/stored_photo.dart';
 import 'package:fishing_diary/data/models/trip.dart';
 import 'package:fishing_diary/data/models/user_profile.dart';
 import 'package:fishing_diary/data/repositories/settings_repository.dart';
 import 'package:fishing_diary/data/repositories/trips_repository.dart';
+import 'package:fishing_diary/data/repositories/weather_repository.dart';
 import 'package:fishing_diary/features/auth/bloc/auth_form_bloc.dart';
+import 'package:fishing_diary/features/photos/bloc/photo_upload_bloc.dart';
 import 'package:fishing_diary/features/profile/bloc/profile_bloc.dart';
+import 'package:fishing_diary/features/trips/bloc/create_trip_bloc.dart';
+import 'package:fishing_diary/features/trips/bloc/species_bloc.dart';
 import 'package:fishing_diary/features/trips/bloc/trips_bloc.dart';
+import 'package:fishing_diary/features/trips/bloc/update_trip_bloc.dart';
+import 'package:fishing_diary/features/trips/bloc/weather_bloc.dart';
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 
 import 'fakes.dart';
 
@@ -145,31 +156,87 @@ void main() {
   });
 
   group('ProfileBloc', () {
+    late FakeAuthRepository auth;
+    late FakeProfileRepository profiles;
+    late FakePhotoStorage storage;
+
+    setUp(() {
+      auth = FakeAuthRepository(signedIn: vadym);
+      profiles = FakeProfileRepository();
+      storage = FakePhotoStorage();
+    });
+
     ProfileBloc build() => ProfileBloc(
-      auth: FakeAuthRepository(signedIn: vadym),
+      auth: auth,
+      profiles: profiles,
+      photos: storage,
+      photoCache: testPhotoCache(),
       analytics: analytics,
       crashes: crashes,
     );
 
+    test('merges the account with the Firestore details, saves name and '
+        'phone', () async {
+      await profiles.saveDetails(
+        'u1',
+        name: 'Vadym',
+        email: 'v@example.com',
+        phone: '+380 67 000 00 00',
+      );
+      final bloc = build()..add(const ProfileStarted());
+      final loaded = await bloc.stream.firstWhere((s) => s.user?.phone != null);
+      expect(loaded.user?.name, 'Vadym');
+      expect(loaded.user?.phone, '+380 67 000 00 00');
+
+      bloc.add(
+        const ProfileSaved(name: '  Vadym M.  ', phone: '+380 50 111 22 33'),
+      );
+      final saved = await bloc.stream.firstWhere((s) => s.result != null);
+      expect(saved.result?.isSuccess, isTrue);
+      expect(saved.user?.name, 'Vadym M.');
+      expect(profiles.details('u1').phone, '+380 50 111 22 33');
+      await bloc.close();
+    });
+
     blocTest<ProfileBloc, ProfileState>(
-      'loads the user, then saves a new name',
+      'nothing changed: an info result, no request',
       build: build,
-      act: (bloc) => bloc
-        ..add(const ProfileStarted())
-        ..add(const ProfileNameSaved('  Vadym M.  ')),
+      seed: () => const ProfileState(user: vadym),
+      act: (bloc) => bloc.add(const ProfileSaved(name: 'Vadym', phone: '')),
       expect: () => [
-        isA<ProfileState>().having((s) => s.user, 'user', vadym),
-        isA<ProfileState>().having(
-          (s) => s.action,
-          'action',
-          ProfileAction.savingName,
-        ),
         isA<ProfileState>()
-            .having((s) => s.user?.name, 'name', 'Vadym M.')
-            .having((s) => s.action, 'action', ProfileAction.none)
-            .having((s) => s.result?.isSuccess, 'success', true),
+            .having(
+              (s) => s.result?.message,
+              'message',
+              'Nothing to save: '
+                  'no changes.',
+            )
+            .having((s) => s.action, 'action', ProfileAction.none),
       ],
     );
+
+    test('a new photo replaces the old one, which is deleted', () async {
+      const old = StoredPhoto(
+        url: 'https://storage.test/users/u1/profile/1.jpg',
+        path: 'users/u1/profile/1.jpg',
+      );
+      const fresh = StoredPhoto(
+        url: 'https://storage.test/users/u1/profile/2.jpg',
+        path: 'users/u1/profile/2.jpg',
+      );
+      await profiles.savePhoto('u1', old);
+      final bloc = build()..add(const ProfileStarted());
+      await bloc.stream.firstWhere((s) => s.user?.photoPath == old.path);
+
+      bloc.add(const ProfilePhotoChanged(fresh));
+      final done = await bloc.stream.firstWhere((s) => s.result != null);
+      expect(done.result?.isSuccess, isTrue);
+      expect(done.user?.photoUrl, fresh.url);
+      expect(auth.currentUser?.photoUrl, fresh.url);
+      expect(profiles.details('u1').photo, fresh);
+      expect(storage.deleted, [old.path]);
+      await bloc.close();
+    });
 
     blocTest<ProfileBloc, ProfileState>(
       'wrong current password ends with an error result',
@@ -200,15 +267,24 @@ void main() {
 
   group('TripsBloc', () {
     late FakeTripsRepository repository;
+    late FakePhotoStorage storage;
 
-    setUp(() => repository = FakeTripsRepository(seed: [older, newer]));
+    setUp(() {
+      repository = FakeTripsRepository(seed: [older, newer]);
+      storage = FakePhotoStorage();
+    });
 
-    TripsBloc build() => TripsBloc(trips: repository, crashes: crashes);
+    TripsBloc build() => TripsBloc(
+      trips: repository,
+      photos: storage,
+      photoCache: testPhotoCache(),
+      crashes: crashes,
+    );
 
     List<String> ids(TripsState state) => [for (final t in state.trips) t.id];
 
     blocTest<TripsBloc, TripsState>(
-      'sign-in loads the trips, newest first',
+      'sign-in watches the trips, newest first',
       build: build,
       act: (bloc) => bloc.add(const TripsUserChanged('u1')),
       expect: () => [
@@ -219,40 +295,81 @@ void main() {
         ),
         isA<TripsState>()
             .having((s) => s.status, 'status', TripsStatus.success)
-            .having(ids, 'ids', ['b', 'a']),
+            .having(ids, 'ids', ['b', 'a'])
+            .having((s) => s.isOffline, 'offline', false),
       ],
     );
 
     blocTest<TripsBloc, TripsState>(
-      'create, update and delete go through the repository',
+      'changes in the storage (another screen or device) show up live',
       build: build,
       act: (bloc) async {
         bloc.add(const TripsUserChanged('u1'));
         await Future<void>.delayed(Duration.zero);
-        bloc.add(TripSaved(trip('c', DateTime(2026, 7, 1))));
+        await repository.addTrip('u1', trip('', DateTime(2026, 7, 1)));
         await Future<void>.delayed(Duration.zero);
-        bloc.add(TripSaved(trip('a', DateTime(2026, 5, 1), waterBody: 'Pond')));
-        await Future<void>.delayed(Duration.zero);
-        bloc.add(const TripDeleted('b'));
+        await repository.deleteTrip('u1', 'b');
       },
       skip: 2, // loading + the first list
       expect: () => [
-        isA<TripsState>().having(ids, 'after create', ['c', 'b', 'a']),
-        isA<TripsState>()
-            .having(ids, 'after update', ['c', 'b', 'a'])
-            .having((s) => s.byId('a')?.waterBody, 'updated', 'Pond'),
-        isA<TripsState>().having(ids, 'after delete', ['c', 'a']),
+        isA<TripsState>().having(ids, 'after add', ['new-1', 'b', 'a']),
+        isA<TripsState>().having(ids, 'after delete', ['new-1', 'a']),
       ],
-      verify: (_) async {
-        final stored = await repository.loadTrips('u1');
-        expect(stored.map((t) => t.id), unorderedEquals(['a', 'c']));
+    );
+
+    blocTest<TripsBloc, TripsState>(
+      'offline: the list stays, flagged as coming from the device cache',
+      build: build,
+      act: (bloc) async {
+        bloc.add(const TripsUserChanged('u1'));
+        await Future<void>.delayed(Duration.zero);
+        repository.goOffline();
       },
+      skip: 2,
+      expect: () => [
+        isA<TripsState>()
+            .having(ids, 'ids', ['b', 'a'])
+            .having((s) => s.isOffline, 'offline', true),
+      ],
+    );
+
+    blocTest<TripsBloc, TripsState>(
+      'deleting a trip also deletes its catch photos',
+      build: () {
+        repository = FakeTripsRepository(
+          seed: [
+            trip('p', DateTime(2026, 8, 1)).copyWith(
+              catches: const [
+                CatchEntry(
+                  species: 'Pike',
+                  weightKg: 2,
+                  count: 1,
+                  photo: StoredPhoto(
+                    url: 'https://storage.test/users/u1/catches/9.jpg',
+                    path: 'users/u1/catches/9.jpg',
+                  ),
+                ),
+              ],
+            ),
+          ],
+        );
+        return build();
+      },
+      act: (bloc) async {
+        bloc.add(const TripsUserChanged('u1'));
+        await Future<void>.delayed(Duration.zero);
+        bloc.add(TripDeleted(bloc.state.byId('p')!));
+      },
+      skip: 2,
+      wait: const Duration(milliseconds: 50),
+      expect: () => [isA<TripsState>().having(ids, 'ids', isEmpty)],
+      verify: (_) => expect(storage.deleted, ['users/u1/catches/9.jpg']),
     );
 
     blocTest<TripsBloc, TripsState>(
       'a load error becomes the failure state',
       build: () {
-        repository.failWith = const TripsFailure('No access to the disk.');
+        repository.failWith = const TripsFailure("Couldn't load your trips.");
         return build();
       },
       act: (bloc) => bloc.add(const TripsUserChanged('u1')),
@@ -264,25 +381,7 @@ void main() {
         ),
         isA<TripsState>()
             .having((s) => s.status, 'status', TripsStatus.failure)
-            .having((s) => s.error, 'error', 'No access to the disk.'),
-      ],
-    );
-
-    blocTest<TripsBloc, TripsState>(
-      'a failed save keeps the list and reports the error',
-      build: build,
-      act: (bloc) async {
-        bloc.add(const TripsUserChanged('u1'));
-        await Future<void>.delayed(Duration.zero);
-        repository.failWith = const TripsFailure("Couldn't save your trips.");
-        bloc.add(TripSaved(trip('c', DateTime(2026, 7, 1))));
-      },
-      skip: 2,
-      expect: () => [
-        isA<TripsState>()
-            .having((s) => s.status, 'status', TripsStatus.success)
-            .having(ids, 'ids', ['b', 'a'])
-            .having((s) => s.error, 'error', "Couldn't save your trips."),
+            .having((s) => s.error, 'error', "Couldn't load your trips."),
       ],
     );
 
@@ -299,6 +398,276 @@ void main() {
         isA<TripsState>()
             .having((s) => s.status, 'status', TripsStatus.initial)
             .having((s) => s.trips, 'trips', isEmpty),
+      ],
+    );
+
+    test('water body suggestions: own places, newest first, no repeats', () {
+      final state = TripsState(
+        status: TripsStatus.success,
+        trips: [
+          trip('3', DateTime(2026, 9, 3), waterBody: 'Dnister River'),
+          trip('2', DateTime(2026, 9, 2), waterBody: 'lake svitiaz'),
+          trip('1', DateTime(2026, 9, 1)),
+        ],
+      );
+      expect(state.waterBodies, ['Dnister River', 'lake svitiaz']);
+    });
+  });
+
+  group('CreateTripBloc', () {
+    late FakeTripsRepository repository;
+
+    setUp(() => repository = FakeTripsRepository(seed: []));
+
+    CreateTripBloc build() => CreateTripBloc(
+      userId: 'u1',
+      trips: repository,
+      analytics: analytics,
+      crashes: crashes,
+    );
+
+    blocTest<CreateTripBloc, CreateTripState>(
+      'stores the trip and returns it with its new id',
+      build: build,
+      act: (bloc) => bloc.add(CreateTripRequested(older)),
+      expect: () => [
+        isA<TripCreatingState>(),
+        isA<TripCreateSuccessState>().having((s) => s.trip.id, 'id', 'new-1'),
+      ],
+      verify: (_) =>
+          expect(repository.trips('u1').single.waterBody, older.waterBody),
+    );
+
+    blocTest<CreateTripBloc, CreateTripState>(
+      'a storage error keeps the form open with the message',
+      build: () {
+        repository.failWith = const TripsFailure('Access denied.');
+        return build();
+      },
+      act: (bloc) => bloc.add(CreateTripRequested(older)),
+      expect: () => [
+        isA<TripCreatingState>(),
+        isA<TripCreateErrorState>().having(
+          (s) => s.message,
+          'message',
+          'Access denied.',
+        ),
+      ],
+    );
+  });
+
+  group('UpdateTripBloc', () {
+    const kept = StoredPhoto(
+      url: 'https://storage.test/users/u1/catches/1.jpg',
+      path: 'users/u1/catches/1.jpg',
+    );
+    const removed = StoredPhoto(
+      url: 'https://storage.test/users/u1/catches/2.jpg',
+      path: 'users/u1/catches/2.jpg',
+    );
+    final original = trip('t', DateTime(2026, 8, 1)).copyWith(
+      catches: const [
+        CatchEntry(species: 'Pike', weightKg: 2, count: 1, photo: kept),
+        CatchEntry(species: 'Perch', weightKg: 0.3, count: 4, photo: removed),
+      ],
+    );
+    final edited = original.copyWith(catches: [original.catches.first]);
+
+    late FakeTripsRepository repository;
+    late FakePhotoStorage storage;
+
+    setUp(() {
+      repository = FakeTripsRepository(seed: [original]);
+      storage = FakePhotoStorage();
+    });
+
+    UpdateTripBloc build() => UpdateTripBloc(
+      userId: 'u1',
+      trips: repository,
+      photos: storage,
+      photoCache: testPhotoCache(),
+      analytics: analytics,
+      crashes: crashes,
+    );
+
+    blocTest<UpdateTripBloc, UpdateTripState>(
+      'stores the edit and deletes only the photos it removed',
+      build: build,
+      act: (bloc) =>
+          bloc.add(UpdateTripRequested(original: original, updated: edited)),
+      expect: () => [isA<TripUpdatingState>(), isA<TripUpdateSuccessState>()],
+      verify: (_) {
+        expect(repository.trips('u1').single.catches, hasLength(1));
+        expect(storage.deleted, [removed.path]);
+      },
+    );
+
+    blocTest<UpdateTripBloc, UpdateTripState>(
+      'a failed update deletes nothing',
+      build: () {
+        repository.failWith = const TripsFailure('Access denied.');
+        return build();
+      },
+      act: (bloc) =>
+          bloc.add(UpdateTripRequested(original: original, updated: edited)),
+      expect: () => [isA<TripUpdatingState>(), isA<TripUpdateErrorState>()],
+      verify: (_) => expect(storage.deleted, isEmpty),
+    );
+  });
+
+  group('PhotoUploadBloc', () {
+    late FakePhotoStorage storage;
+
+    setUp(() => storage = FakePhotoStorage());
+
+    PhotoUploadBloc build({StoredPhoto? initial}) => PhotoUploadBloc(
+      userId: 'u1',
+      folder: 'catches',
+      storage: storage,
+      cache: testPhotoCache(),
+      crashes: crashes,
+      initial: initial,
+    );
+
+    // A real (big) PNG, so the processor really decodes and shrinks it.
+    final png = Uint8List.fromList(
+      img.encodePng(img.Image(width: 2000, height: 1000)),
+    );
+
+    blocTest<PhotoUploadBloc, PhotoUploadState>(
+      'a picked image is shrunk to JPEG and uploaded',
+      build: build,
+      act: (bloc) => bloc.add(PhotoPicked(png)),
+      wait: const Duration(milliseconds: 500),
+      expect: () => [
+        isA<PhotoProcessing>(),
+        isA<PhotoUploading>(),
+        isA<PhotoUploaded>().having(
+          (s) => s.photo.path,
+          'path',
+          'users/u1/catches/1.jpg',
+        ),
+      ],
+      verify: (_) {
+        final stored = storage.files['users/u1/catches/1.jpg']!;
+        final image = img.decodeJpg(stored)!;
+        expect(image.width, 1600);
+        expect(image.height, 800);
+      },
+    );
+
+    blocTest<PhotoUploadBloc, PhotoUploadState>(
+      'not an image: an error without Retry',
+      build: build,
+      act: (bloc) => bloc.add(PhotoPicked(Uint8List.fromList([1, 2, 3, 4]))),
+      expect: () => [
+        isA<PhotoProcessing>(),
+        isA<PhotoUploadFailure>()
+            .having((s) => s.canRetry, 'canRetry', false)
+            .having((s) => s.message, 'message', 'Choose a JPEG or PNG image.'),
+      ],
+    );
+
+    blocTest<PhotoUploadBloc, PhotoUploadState>(
+      'upload fails offline; Retry sends the same file again',
+      build: () {
+        storage.failUploads = true;
+        return build();
+      },
+      act: (bloc) async {
+        bloc.add(PhotoPicked(png));
+        await bloc.stream.firstWhere((s) => s is PhotoUploadFailure);
+        storage.failUploads = false;
+        bloc.add(const PhotoUploadRetried());
+      },
+      wait: const Duration(milliseconds: 500),
+      expect: () => [
+        isA<PhotoProcessing>(),
+        isA<PhotoUploading>(),
+        isA<PhotoUploadFailure>().having((s) => s.canRetry, 'canRetry', true),
+        isA<PhotoProcessing>(),
+        isA<PhotoUploading>(),
+        isA<PhotoUploaded>(),
+      ],
+    );
+
+    test('own uploads are deleted when removed or discarded, the saved '
+        'photo is not', () async {
+      const saved = StoredPhoto(
+        url: 'https://storage.test/users/u1/catches/0.jpg',
+        path: 'users/u1/catches/0.jpg',
+      );
+      // Removing the record's own photo: only the record's save deletes it.
+      final slot = build(initial: saved)..add(const PhotoRemoved());
+      await slot.stream.firstWhere((s) => s is PhotoEmpty);
+      expect(storage.deleted, isEmpty);
+      await slot.close(discardDraft: true);
+      expect(storage.deleted, isEmpty);
+
+      // A photo uploaded in the form, then the form is left unsaved.
+      final draft = build(initial: saved)..add(PhotoPicked(png));
+      await draft.stream.firstWhere((s) => s is PhotoUploaded);
+      await draft.close(discardDraft: true);
+      expect(storage.deleted, ['users/u1/catches/1.jpg']);
+    });
+  });
+
+  group('WeatherBloc', () {
+    blocTest<WeatherBloc, WeatherState>(
+      'fills the weather from the service',
+      build: () => WeatherBloc(
+        weather: FakeWeatherRepository(),
+        analytics: analytics,
+        crashes: crashes,
+      ),
+      act: (bloc) => bloc.add(
+        WeatherRequested(place: 'Svitiaz', dateTime: DateTime(2026, 9, 1, 7)),
+      ),
+      expect: () => [
+        isA<WeatherLoading>(),
+        isA<WeatherLoaded>().having(
+          (s) => s.report.weather.windLabel,
+          'wind',
+          'SW 4 m/s',
+        ),
+      ],
+    );
+
+    blocTest<WeatherBloc, WeatherState>(
+      'an unknown place is reported',
+      build: () => WeatherBloc(
+        weather: FakeWeatherRepository(
+          failWith: const WeatherFailure("Couldn't find it."),
+        ),
+        analytics: analytics,
+        crashes: crashes,
+      ),
+      act: (bloc) => bloc.add(
+        WeatherRequested(place: 'Nowhere', dateTime: DateTime(2026, 9, 1)),
+      ),
+      expect: () => [
+        isA<WeatherLoading>(),
+        isA<WeatherError>().having(
+          (s) => s.message,
+          'message',
+          "Couldn't find it.",
+        ),
+      ],
+    );
+  });
+
+  group('SpeciesBloc', () {
+    blocTest<SpeciesBloc, SpeciesState>(
+      'loads the list',
+      build: () => SpeciesBloc(FakeSpeciesRepository(const ['Pike', 'Carp'])),
+      act: (bloc) => bloc.add(const SpeciesRequested()),
+      expect: () => [
+        isA<SpeciesState>().having((s) => s.isLoading, 'loading', true),
+        isA<SpeciesState>().having((s) => s.isLoading, 'loading', false).having(
+          (s) => s.species,
+          'species',
+          ['Pike', 'Carp'],
+        ),
       ],
     );
   });

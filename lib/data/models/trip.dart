@@ -1,4 +1,7 @@
+import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
+
 import 'catch_entry.dart';
+import 'stored_photo.dart';
 
 class Weather {
   const Weather({
@@ -14,6 +17,9 @@ class Weather {
     windDirection: json['windDirection'] as String,
     windSpeed: json['windSpeed'] as int,
   );
+
+  /// Wind directions offered in the form, clockwise from north.
+  static const compassPoints = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 
   final int temperatureC;
   final int pressureHpa;
@@ -69,12 +75,34 @@ class Trip {
   final List<CatchEntry> catches;
   final String notes;
 
+  /// Document `users/{uid}/trips/{id}` in Cloud Firestore. The id is the
+  /// document id, not a field; the date is a Firestore [Timestamp].
+  factory Trip.fromFirestore(String id, Map<String, dynamic> data) => Trip(
+    id: id,
+    dateTime: (data['dateTime'] as Timestamp).toDate(),
+    waterBody: data['waterBody'] as String,
+    weather: Weather.fromJson(_intMap(data['weather'])),
+    tackle: [for (final t in data['tackle'] as List? ?? const []) t as String],
+    catches: [
+      for (final c in data['catches'] as List? ?? const [])
+        CatchEntry.fromJson(Map<String, dynamic>.from(c as Map)),
+    ],
+    notes: data['notes'] as String? ?? '',
+  );
+
   bool get hasCatch => catches.isNotEmpty;
 
   int get fishCount => catches.fold(0, (sum, c) => sum + c.count);
 
   double get totalKg => catches.fold(0.0, (sum, c) => sum + c.totalKg);
 
+  /// Catch photos of this trip (to show or to delete with the trip).
+  List<StoredPhoto> get photos => [
+    for (final c in catches)
+      if (c.photo != null) c.photo!,
+  ];
+
+  /// For the local JSON file ([LocalTripsRepository]).
   Map<String, dynamic> toJson() => {
     'id': id,
     'dateTime': dateTime.toIso8601String(),
@@ -83,5 +111,33 @@ class Trip {
     'tackle': tackle,
     'catches': [for (final c in catches) c.toJson()],
     'notes': notes,
+  };
+
+  /// Fields of the Firestore document (without the id and timestamps,
+  /// which the repository adds).
+  Map<String, dynamic> toFirestore() => {
+    'dateTime': Timestamp.fromDate(dateTime),
+    'waterBody': waterBody,
+    'weather': weather.toJson(),
+    'tackle': tackle,
+    'catches': [for (final c in catches) c.toJson()],
+    'notes': notes,
+  };
+
+  Trip copyWith({String? id, List<CatchEntry>? catches}) => Trip(
+    id: id ?? this.id,
+    dateTime: dateTime,
+    waterBody: waterBody,
+    weather: weather,
+    tackle: tackle,
+    catches: catches ?? this.catches,
+    notes: notes,
+  );
+
+  /// Firestore returns numbers as `num` (an int may come back as a double
+  /// on some platforms), so the weather map is normalised to ints.
+  static Map<String, dynamic> _intMap(Object? value) => {
+    for (final e in (value as Map).entries)
+      e.key as String: e.value is num ? (e.value as num).toInt() : e.value,
   };
 }

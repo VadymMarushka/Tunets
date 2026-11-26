@@ -18,7 +18,6 @@ import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_page.dart';
 import '../../core/widgets/brand.dart';
-import '../../core/widgets/info_chips.dart';
 import '../../core/widgets/progress.dart';
 import '../../core/widgets/section_header.dart';
 import '../../core/widgets/stat_tile.dart';
@@ -26,6 +25,7 @@ import '../../core/widgets/trip_card.dart';
 import '../trips/bloc/trips_bloc.dart';
 import '../trips/trip_details_screen.dart';
 import '../trips/trip_form_screen.dart';
+import '../trips/trips_sync_badge.dart';
 
 /// S-4. Home (FR-3): greeting, sync status, recent trips and quick access to
 /// adding a trip. Wide windows also show a summary of the current month.
@@ -72,7 +72,7 @@ class HomeScreen extends StatelessWidget {
           photoUrl: user.photoUrl,
         ),
       ),
-      fluentHeaderExtra: const SyncBadge(),
+      fluentHeaderExtra: const TripsSyncBadge(),
       floatingAction: addTrip,
       body: LayoutBuilder(
         builder: (context, constraints) {
@@ -94,7 +94,7 @@ class HomeScreen extends StatelessWidget {
                   if (!isFluent) ...[
                     // Android (Material 3) only
                     const SizedBox(height: AppSpacing.s),
-                    const SyncBadge(),
+                    const TripsSyncBadge(),
                   ],
                   const SizedBox(height: AppSpacing.l),
                   if (wide)

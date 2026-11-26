@@ -1,0 +1,66 @@
+rules_version = '2';
+
+// Cloud Firestore Security Rules for Tunets (LR6).
+// Paste into Firebase console → Firestore Database → Rules → Publish
+// (or deploy with `firebase deploy --only firestore:rules`).
+//
+// Every user's data lives under users/{uid} and is visible only to that
+// user; the species list is a shared, read-only reference collection.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function isStringOrNull(value) {
+      return value == null || value is string;
+    }
+
+    function validPhone(phone) {
+      return phone == null || (phone is string && phone.size() <= 20);
+    }
+
+    // users/{uid}: name, email, phone, photoUrl, photoPath, timestamps.
+    match /users/{uid} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(
+             ['name', 'email', 'phone', 'photoUrl', 'photoPath',
+              'createdAt', 'updatedAt'])
+        && validPhone(request.resource.data.get('phone', null))
+        && isStringOrNull(request.resource.data.get('photoUrl', null))
+        && isStringOrNull(request.resource.data.get('photoPath', null));
+
+      // users/{uid}/trips/{tripId}: one fishing trip (FR-4).
+      match /trips/{tripId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && validTrip(request.resource.data);
+      }
+    }
+
+    function validTrip(trip) {
+      return trip.keys().hasAll(['dateTime', 'waterBody', 'weather', 'tackle', 'catches', 'notes'])
+        && trip.dateTime is timestamp
+        && trip.waterBody is string
+        && trip.waterBody.size() > 0
+        && trip.waterBody.size() <= 60
+        && trip.weather is map
+        && trip.tackle is list
+        && trip.catches is list
+        && trip.catches.size() <= 50
+        && trip.notes is string
+        && trip.notes.size() <= 5000;
+    }
+
+    // species/{id}: name, order. Maintained in the console only.
+    match /species/{id} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+  }
+}
