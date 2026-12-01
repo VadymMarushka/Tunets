@@ -297,7 +297,9 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Today'), findsOneWidget);
-      // Recent trips: compact rows, catch and weather on the right.
+      // The month summary is on the phone too, under the recent trips.
+      expect(find.text('Summary'), findsOneWidget);
+      // Recent trips: compact tiles.
       expect(find.text('Dnister River'), findsOneWidget);
       expect(find.text('No catch'), findsNothing);
       expect(find.byType(TripCard), findsNothing);
@@ -554,7 +556,8 @@ void main() {
         await tester.tap(find.widgetWithText(fl.FilledButton, 'Sign in'));
         await tester.pumpAndSettle();
         expect(find.text('Recent trips'), findsOneWidget);
-        expect(find.text('Summary'), findsNothing);
+        // Narrow: the summary goes under the recent trips.
+        expect(find.text('Summary'), findsOneWidget);
       });
     });
 

@@ -129,9 +129,13 @@ class HomeScreen extends StatelessWidget {
                       ],
                     )
                   else ...[
+                    // Narrow (phone): conditions, recent trips, then the
+                    // month summary at the bottom.
                     const ConditionsCard(),
                     const SizedBox(height: AppSpacing.l),
                     tripsColumn,
+                    const SizedBox(height: AppSpacing.l),
+                    const _SummaryCard(),
                   ],
                 ],
               ),
