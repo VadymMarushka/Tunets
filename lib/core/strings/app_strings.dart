@@ -198,8 +198,6 @@ abstract final class AppStrings {
   static const bitePressureFalling = 'Pressure falling fast';
   static const biteStrongWind = 'Strong wind';
   static const biteChanging = 'Pressure or wind changing';
-  static const sunrise = 'Sunrise';
-  static const sunset = 'Sunset';
   static const today = 'Today';
   static const tomorrow = 'Tomorrow';
   static const pressureRising = 'Pressure rising';

@@ -290,11 +290,17 @@ void main() {
 
       // Home: the fishing conditions where the user is.
       expect(find.text('Fishing conditions'), findsOneWidget);
+      expect(find.text('Good bite'), findsOneWidget);
+      // The reason is in a tooltip, not on the card.
       expect(
-        find.text('Good bite · Steady pressure, light wind'),
+        find.byTooltip('Steady pressure, light wind'),
         findsOneWidget,
       );
       expect(find.text('Today'), findsOneWidget);
+      // Recent trips: compact rows, catch and weather on the right.
+      expect(find.text('Dnister River'), findsOneWidget);
+      expect(find.text('No catch'), findsNothing);
+      expect(find.byType(TripCard), findsNothing);
 
       // A new trip takes the device location at once.
       await tester.tap(find.byType(FloatingActionButton).last);

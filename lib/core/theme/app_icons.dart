@@ -85,8 +85,6 @@ abstract final class AppIcons {
   static const IconData temperature = Icons.device_thermostat;
   static const IconData pressure = Icons.speed;
   static const IconData wind = Icons.air;
-  static const IconData sunrise = Icons.wb_twilight;
-  static const IconData sunset = Icons.nights_stay_outlined;
   static const IconData trendUp = Icons.north_east;
   static const IconData trendDown = Icons.south_east;
   static const IconData trendFlat = Icons.east;

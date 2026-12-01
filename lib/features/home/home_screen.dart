@@ -10,6 +10,7 @@ import '../../app/app_shell.dart';
 import '../../app/bloc/auth_bloc.dart';
 import '../../core/platform/platform_style.dart';
 import '../../core/strings/app_strings.dart';
+import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_icons.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_styles.dart';
@@ -21,7 +22,7 @@ import '../../core/widgets/brand.dart';
 import '../../core/widgets/progress.dart';
 import '../../core/widgets/section_header.dart';
 import '../../core/widgets/stat_tile.dart';
-import '../../core/widgets/trip_card.dart';
+import '../../data/models/trip.dart';
 import '../trips/bloc/trips_bloc.dart';
 import '../trips/trip_details_screen.dart';
 import '../trips/trip_form_screen.dart';
@@ -176,22 +177,116 @@ class _RecentTrips extends StatelessWidget {
                 ),
               );
             }
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final trip in state.trips.take(count)) ...[
-                  TripCard(
-                    trip: trip,
-                    onTap: () =>
-                        context.pushPage(TripDetailsScreen(tripId: trip.id)),
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
+            // One card, a row per trip (a list group, not big tiles).
+            final trips = state.trips.take(count).toList();
+            return AppCard(
+              padding: EdgeInsets.zero,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (i, trip) in trips.indexed) ...[
+                    if (i > 0) const AppDivider(spacing: 1),
+                    _RecentTripRow(
+                      trip: trip,
+                      onTap: () =>
+                          context.pushPage(TripDetailsScreen(tripId: trip.id)),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             );
           },
         ),
       ],
+    );
+  }
+}
+
+/// One trip on Home, compact: thumbnail, water body over the date, the
+/// catch over the weather on the right.
+class _RecentTripRow extends StatelessWidget {
+  const _RecentTripRow({required this.trip, required this.onTap});
+
+  final Trip trip;
+  final VoidCallback onTap;
+
+  /// `Carp 1.5 kg`, `Pike × 2 · 3.1 kg`, `6 fish · 2.4 kg`, `No catch`.
+  static String catchLine(Trip trip) {
+    if (!trip.hasCatch) return AppStrings.noCatch;
+    final kg = Formatters.kg(trip.totalKg);
+    if (trip.catches.length == 1) {
+      final c = trip.catches.single;
+      return c.count == 1
+          ? '${c.species} $kg'
+          : '${c.species} × ${c.count} · $kg';
+    }
+    return '${AppStrings.fishCount(trip.fishCount)} · $kg';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final weather = trip.weather;
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: onTap,
+        hoverColor: palette.subtleHover,
+        // Windows: hover only, no Material ripple.
+        splashFactory: PlatformStyle.isFluent ? NoSplash.splashFactory : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.m,
+            vertical: AppSpacing.sm,
+          ),
+          child: Row(
+            children: [
+              FishThumbnail(size: 40, photoUrl: trip.coverPhoto?.url),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      trip.waterBody,
+                      style: AppTextStyles.bodyStrong(context),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      Formatters.tripDateTime(trip.dateTime),
+                      style: AppTextStyles.caption(context),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      catchLine(trip),
+                      style: AppTextStyles.body(context),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      '${weather.temperatureLabel} · ${weather.pressureLabel}',
+                      style: AppTextStyles.caption(context),
+                      maxLines: 1,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpacing.s),
+              Icon(Icons.chevron_right, size: 18, color: palette.secondaryText),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

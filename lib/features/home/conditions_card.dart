@@ -10,8 +10,8 @@ import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_card.dart';
-import '../../core/widgets/info_chips.dart';
 import '../../core/widgets/progress.dart';
+import '../../core/widgets/section_header.dart';
 import '../../data/models/fishing_conditions.dart';
 import '../../data/models/weather_api.dart';
 import '../../data/remote/open_meteo_client.dart';
@@ -79,14 +79,13 @@ class _ConditionsCardState extends State<ConditionsCard> {
             ],
           ),
           if (conditions != null) ...[
-            Text(
-              _status(state, conditions, now),
-              style: AppTextStyles.caption(context).copyWith(
-                color: state.isStale ? AppPalette.of(context).warning : null,
-              ),
+            const SizedBox(height: AppSpacing.xs),
+            _Conditions(
+              conditions: conditions,
+              now: now,
+              status: _status(state, conditions, now),
+              stale: state.isStale,
             ),
-            const SizedBox(height: AppSpacing.sm),
-            _Conditions(conditions: conditions, now: now),
           ],
           if (state.failure case final failure?
               when conditions == null || failure is LocationFailure) ...[
@@ -121,132 +120,140 @@ class _ConditionsCardState extends State<ConditionsCard> {
   }
 }
 
+/// Two lines for now — weather, then the bite hint with the update time —
+/// and a thin row with the next days. Details (the pressure change, why
+/// the bite is so) are in tooltips (long-press on Android).
 class _Conditions extends StatelessWidget {
-  const _Conditions({required this.conditions, required this.now});
+  const _Conditions({
+    required this.conditions,
+    required this.now,
+    required this.status,
+    required this.stale,
+  });
 
   final FishingConditions conditions;
   final DateTime now;
 
+  /// "Updated at 20:05" / "Offline · updated …".
+  final String status;
+  final bool stale;
+
   @override
   Widget build(BuildContext context) {
     final current = conditions.current;
-    final trend = conditions.pressureTrend;
-    final last3h = trend.last3h;
-    final day = conditions.dayOf(now);
     final palette = AppPalette.of(context);
-
-    final pressureChanges = [
-      if (last3h != null) AppStrings.pressureLast3h(Formatters.signed(last3h)),
-      if (trend.next6h case final next?)
-        AppStrings.pressureNext6h(Formatters.signed(next)),
-    ];
+    final secondary = AppTextStyles.secondary(context);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Now: sky, temperature.
+        // Now: sky, temperature, pressure with its trend, wind.
         Row(
           children: [
-            Icon(skyIcon(current.sky), size: 32, color: palette.primary),
-            const SizedBox(width: AppSpacing.sm),
+            Tooltip(
+              message: skyLabel(current.sky),
+              child: Icon(
+                skyIcon(current.sky),
+                size: 24,
+                color: palette.primary,
+              ),
+            ),
+            const SizedBox(width: AppSpacing.s),
             Text(
               '${current.temperatureC.round()}°C',
-              style: AppTextStyles.title(context),
+              style: AppTextStyles.subtitle(context),
             ),
             const SizedBox(width: AppSpacing.sm),
-            Expanded(
+            _Pressure(
+              hpa: current.pressureHpa,
+              trend: conditions.pressureTrend,
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Flexible(
               child: Text(
-                skyLabel(current.sky),
-                style: AppTextStyles.secondary(context),
+                '${HourlyWeather.compassPoint(current.windDirectionDeg)} '
+                '${current.windSpeed.round()} m/s',
+                style: secondary,
+                maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
             ),
           ],
         ),
-        const SizedBox(height: AppSpacing.s),
-        // Pressure with its trend, wind.
-        Wrap(
-          spacing: AppSpacing.s,
-          runSpacing: AppSpacing.xs,
+        const SizedBox(height: AppSpacing.xs),
+        // The bite hint, and how fresh all this is.
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            InfoChip(
-              icon: const Icon(AppIcons.pressure),
-              label: '${current.pressureHpa.round()} hPa',
-            ),
-            if (last3h != null)
-              InfoChip(
-                icon: Icon(_trendIcon(last3h)),
-                label: _trendLabel(last3h),
+            _Bite(hint: conditions.biteHint, reason: conditions.biteReason),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Text(
+                status,
+                textAlign: TextAlign.end,
+                maxLines: 2,
+                style: AppTextStyles.caption(context)
+                    .copyWith(color: stale ? palette.warning : null),
               ),
-            InfoChip(
-              icon: const Icon(AppIcons.wind),
-              label:
-                  '${HourlyWeather.compassPoint(current.windDirectionDeg)} '
-                  '${current.windSpeed.round()} m/s',
             ),
           ],
         ),
-        if (pressureChanges.isNotEmpty) ...[
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            '${AppStrings.pressure}: ${pressureChanges.join(' · ')}',
-            style: AppTextStyles.caption(context),
-          ),
-        ],
-        const SizedBox(height: AppSpacing.sm),
-        _BiteChip(hint: conditions.biteHint, reason: conditions.biteReason),
-        const SizedBox(height: AppSpacing.m),
+        const AppDivider(spacing: AppSpacing.m),
         // The next days.
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            for (final (i, d) in conditions.daysFrom(now).indexed) ...[
-              if (i > 0) const SizedBox(width: AppSpacing.s),
+            for (final d in conditions.daysFrom(now))
               Expanded(
                 child: _Day(day: d, now: now),
               ),
-            ],
           ],
         ),
-        if (day != null) ...[
-          const SizedBox(height: AppSpacing.sm),
-          Wrap(
-            spacing: AppSpacing.m,
-            runSpacing: AppSpacing.xs,
-            children: [
-              _SunTime(
-                icon: AppIcons.sunrise,
-                label: AppStrings.sunrise,
-                time: day.sunrise,
-              ),
-              _SunTime(
-                icon: AppIcons.sunset,
-                label: AppStrings.sunset,
-                time: day.sunset,
-              ),
-            ],
-          ),
-        ],
       ],
     );
   }
-
-  static IconData _trendIcon(double change) => change > 1
-      ? AppIcons.trendUp
-      : change < -1
-      ? AppIcons.trendDown
-      : AppIcons.trendFlat;
-
-  static String _trendLabel(double change) => change > 1
-      ? AppStrings.pressureRising
-      : change < -1
-      ? AppStrings.pressureFalling
-      : AppStrings.pressureSteady;
 }
 
-/// "Good bite · Steady pressure, light wind" in green / amber / red.
-class _BiteChip extends StatelessWidget {
-  const _BiteChip({required this.hint, required this.reason});
+/// "995 hPa ↘" — the change over the last 3 and next 6 hours in a tooltip.
+class _Pressure extends StatelessWidget {
+  const _Pressure({required this.hpa, required this.trend});
+
+  final double hpa;
+  final PressureTrend trend;
+
+  @override
+  Widget build(BuildContext context) {
+    final last3h = trend.last3h;
+    final changes = [
+      if (last3h != null) AppStrings.pressureLast3h(Formatters.signed(last3h)),
+      if (trend.next6h case final next?)
+        AppStrings.pressureNext6h(Formatters.signed(next)),
+    ];
+    final (icon, label) = switch (last3h) {
+      null => (null, AppStrings.pressure),
+      > 1 => (AppIcons.trendUp, AppStrings.pressureRising),
+      < -1 => (AppIcons.trendDown, AppStrings.pressureFalling),
+      _ => (AppIcons.trendFlat, AppStrings.pressureSteady),
+    };
+    return Tooltip(
+      message: [label, ...changes].join('\n'),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('${hpa.round()} hPa', style: AppTextStyles.secondary(context)),
+          if (icon != null) ...[
+            const SizedBox(width: 2),
+            Icon(icon, size: 14, color: AppPalette.of(context).secondaryText),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// A coloured dot and "Good bite"; why — in the tooltip.
+class _Bite extends StatelessWidget {
+  const _Bite({required this.hint, required this.reason});
 
   final BiteHint hint;
   final BiteReason reason;
@@ -254,15 +261,10 @@ class _BiteChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    final color = switch (hint) {
-      BiteHint.good => palette.success,
-      BiteHint.fair => palette.warning,
-      BiteHint.poor => palette.error,
-    };
-    final label = switch (hint) {
-      BiteHint.good => AppStrings.biteGood,
-      BiteHint.fair => AppStrings.biteFair,
-      BiteHint.poor => AppStrings.bitePoor,
+    final (color, label) = switch (hint) {
+      BiteHint.good => (palette.success, AppStrings.biteGood),
+      BiteHint.fair => (palette.warning, AppStrings.biteFair),
+      BiteHint.poor => (palette.error, AppStrings.bitePoor),
     };
     final why = switch (reason) {
       BiteReason.stable => AppStrings.biteStable,
@@ -270,41 +272,25 @@ class _BiteChip extends StatelessWidget {
       BiteReason.strongWind => AppStrings.biteStrongWind,
       BiteReason.changing => AppStrings.biteChanging,
     };
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.sm,
-        vertical: AppSpacing.s,
-      ),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(AppRadius.small),
-        border: Border.all(color: color.withValues(alpha: 0.5)),
-      ),
+    return Tooltip(
+      message: why,
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(AppIcons.tackle, size: 16, color: color),
-          const SizedBox(width: AppSpacing.s),
-          Expanded(
-            child: Text.rich(
-              TextSpan(
-                children: [
-                  TextSpan(
-                    text: label,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  TextSpan(text: ' · $why'),
-                ],
-              ),
-              style: AppTextStyles.caption(context)
-                  .copyWith(color: palette.onSurface),
-            ),
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
           ),
+          const SizedBox(width: AppSpacing.s),
+          Text(label, style: AppTextStyles.bodyStrong(context)),
         ],
       ),
     );
   }
 }
 
+/// "Today / ☁ −3° / −10°", no box.
 class _Day extends StatelessWidget {
   const _Day({required this.day, required this.now});
 
@@ -314,75 +300,42 @@ class _Day extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final today = DateTime(now.year, now.month, now.day);
-    final offset = day.date.difference(today).inDays;
-    final name = switch (offset) {
+    final name = switch (day.date.difference(today).inDays) {
       0 => AppStrings.today,
       1 => AppStrings.tomorrow,
       _ => Formatters.weekday(day.date),
     };
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.s),
-      decoration: BoxDecoration(
-        color: AppPalette.of(context).surface2,
-        borderRadius: BorderRadius.circular(AppRadius.small),
-      ),
-      child: Column(
-        children: [
-          Text(
-            name,
-            style: AppTextStyles.caption(context),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+    return Column(
+      children: [
+        Text(
+          name,
+          style: AppTextStyles.caption(context),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Tooltip(
+                message: skyLabel(day.sky),
+                child: Icon(
+                  skyIcon(day.sky),
+                  size: 18,
+                  color: AppPalette.of(context).primary,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              Text(
+                '${day.maxC.round()}° / ${day.minC.round()}°',
+                style: AppTextStyles.body(context),
+              ),
+            ],
           ),
-          const SizedBox(height: AppSpacing.xs),
-          Tooltip(
-            message: skyLabel(day.sky),
-            child: Icon(
-              skyIcon(day.sky),
-              size: 22,
-              color: AppPalette.of(context).primary,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            '${day.maxC.round()}° / ${day.minC.round()}°',
-            style: AppTextStyles.bodyStrong(context),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          Text(
-            '${day.windMax.round()} m/s',
-            style: AppTextStyles.caption(context),
-            maxLines: 1,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SunTime extends StatelessWidget {
-  const _SunTime({required this.icon, required this.label, required this.time});
-
-  final IconData icon;
-  final String label;
-  final DateTime time;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: label,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 16, color: AppPalette.of(context).secondaryText),
-          const SizedBox(width: AppSpacing.xs),
-          Text(
-            '$label ${Formatters.time(time)}',
-            style: AppTextStyles.caption(context),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
