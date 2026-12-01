@@ -3,6 +3,7 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:fishing_diary/data/models/catch_entry.dart';
 import 'package:fishing_diary/data/models/stored_photo.dart';
 import 'package:fishing_diary/data/models/trip.dart';
+import 'package:fishing_diary/data/models/trip_location.dart';
 import 'package:fishing_diary/data/models/user_profile.dart';
 import 'package:fishing_diary/data/repositories/profile_repository.dart';
 import 'package:fishing_diary/data/repositories/trips_repository.dart';
@@ -131,6 +132,37 @@ void main() {
         ['Shatsk Pond'],
         <String>[],
       ]);
+    });
+
+    test('the trip location is a GeoPoint; an update can clear it', () async {
+      const at = TripLocation(latitude: 51.4937, longitude: 23.8512);
+      final added = await repo.addTrip('u1', trip.copyWith(location: at));
+      await pumpEventQueue();
+      final doc = db
+          .collection('users')
+          .doc('u1')
+          .collection('trips')
+          .doc(added.id);
+
+      expect(
+        (await doc.get()).data()!['location'],
+        const GeoPoint(51.4937, 23.8512),
+      );
+      final read = (await repo.watchTrips('u1').first).trips.single;
+      expect(read.location, at);
+
+      await repo.updateTrip('u1', read.copyWith(clearLocation: true));
+      await pumpEventQueue();
+      expect((await doc.get()).data()!['location'], isNull);
+      expect((await repo.watchTrips('u1').first).trips.single.location, isNull);
+    });
+
+    test('the local JSON file keeps the location too', () {
+      const at = TripLocation(latitude: 49.8397, longitude: 24.0297);
+      final json = trip.copyWith(id: 't1', location: at).toJson();
+      expect(json['location'], {'lat': 49.8397, 'lon': 24.0297});
+      expect(Trip.fromJson(json).location, at);
+      expect(Trip.fromJson(trip.copyWith(id: 't2').toJson()).location, isNull);
     });
 
     test("users don't see each other's trips", () async {

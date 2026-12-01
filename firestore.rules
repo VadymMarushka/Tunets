@@ -54,7 +54,9 @@ service cloud.firestore {
         && trip.catches is list
         && trip.catches.size() <= 50
         && trip.notes is string
-        && trip.notes.size() <= 5000;
+        && trip.notes.size() <= 5000
+        // Where the trip took place (optional): a GeoPoint.
+        && (!('location' in trip) || trip.location == null || trip.location is latlng);
     }
 
     // species/{id}: name, order. Maintained in the console only.

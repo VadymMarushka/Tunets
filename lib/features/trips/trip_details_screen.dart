@@ -5,6 +5,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/app_routes.dart';
 import '../../core/platform/platform_style.dart';
@@ -25,6 +26,7 @@ import '../../core/widgets/section_header.dart';
 import '../../core/widgets/stat_tile.dart';
 import '../../data/models/catch_entry.dart';
 import '../../data/models/trip.dart';
+import '../../data/models/trip_location.dart';
 import 'bloc/trips_bloc.dart';
 import 'trip_form_screen.dart';
 import 'trip_share.dart';
@@ -153,7 +155,17 @@ class TripDetailsView extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final twoColumns = constraints.maxWidth >= Breakpoints.twoColumns;
-        final overview = _Overview(trip: trip, showTitle: showTitle);
+        final location = trip.location;
+        final overview = location == null
+            ? _Overview(trip: trip, showTitle: showTitle)
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _Overview(trip: trip, showTitle: showTitle),
+                  const SizedBox(height: AppSpacing.s),
+                  _LocationLine(location: location),
+                ],
+              );
         final left = [
           _WeatherSection(trip: trip),
           _TackleSection(tackle: trip.tackle),
@@ -288,6 +300,53 @@ class _Overview extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// "📍 49.8400, 24.0300 · Open on map": the spot on OpenStreetMap, in the
+/// browser or a map app.
+class _LocationLine extends StatelessWidget {
+  const _LocationLine({required this.location});
+
+  final TripLocation location;
+
+  Future<void> _open(BuildContext context) async {
+    var opened = false;
+    try {
+      opened = await launchUrl(
+        location.mapUrl,
+        mode: LaunchMode.externalApplication,
+      );
+    } on Exception {
+      opened = false;
+    }
+    if (!opened && context.mounted) {
+      showNotice(context, AppStrings.couldNotOpenMap, kind: NoticeKind.error);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: AppSpacing.s,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(AppIcons.location, size: 16, color: palette.secondaryText),
+            const SizedBox(width: AppSpacing.xs),
+            Text(location.label, style: AppTextStyles.secondary(context)),
+          ],
+        ),
+        AppButton.text(
+          label: AppStrings.openOnMap,
+          icon: AppIcons.map,
+          onPressed: () => _open(context),
+        ),
+      ],
     );
   }
 }

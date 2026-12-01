@@ -1,6 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Cloud Firestore, Supabase Storage (photos), Open-Meteo (weather). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Trip location and the Home forecast (LR6, task 9): about 1 km is
+         enough for weather, so only the approximate location is asked for. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <application
         android:label="Tunets"
         android:name="${applicationName}"
@@ -42,6 +45,11 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- "Open on map" (url_launcher): a browser or a map app for https links. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
         </intent>
     </queries>
 </manifest>

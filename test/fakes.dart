@@ -7,21 +7,27 @@ import 'package:fishing_diary/app/tunets_app.dart';
 import 'package:fishing_diary/core/services/analytics_service.dart';
 import 'package:fishing_diary/core/services/crash_reporter.dart';
 import 'package:fishing_diary/core/services/photo_cache.dart';
+import 'package:fishing_diary/data/models/fishing_conditions.dart';
 import 'package:fishing_diary/data/models/stored_photo.dart';
 import 'package:fishing_diary/data/models/trip.dart';
+import 'package:fishing_diary/data/models/trip_location.dart';
 import 'package:fishing_diary/data/models/user_profile.dart';
 import 'package:fishing_diary/data/repositories/auth_failure.dart';
 import 'package:fishing_diary/data/repositories/auth_repository.dart';
+import 'package:fishing_diary/data/repositories/conditions_repository.dart';
+import 'package:fishing_diary/data/repositories/location_repository.dart';
 import 'package:fishing_diary/data/repositories/offline_photo_storage.dart';
 import 'package:fishing_diary/data/repositories/photo_storage_repository.dart';
 import 'package:fishing_diary/data/repositories/profile_repository.dart';
 import 'package:fishing_diary/data/repositories/settings_repository.dart';
 import 'package:fishing_diary/data/repositories/species_repository.dart';
 import 'package:fishing_diary/data/repositories/trips_repository.dart';
+import 'package:fishing_diary/data/repositories/weather_repository.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'mock_data.dart';
+import 'open_meteo_samples.dart';
 
 /// In-memory [AuthRepository] for widget tests (no Firebase).
 /// Accepts any credentials except the password [wrongPassword].
@@ -321,6 +327,87 @@ class FakeSpeciesRepository implements SpeciesRepository {
   Future<List<String>> loadSpecies() async => species;
 }
 
+/// [LocationRepository] at a fixed place, or failing with [failWith].
+class FakeLocationRepository implements LocationRepository {
+  FakeLocationRepository({this.failWith});
+
+  static const here = TripLocation(latitude: 49.8397, longitude: 24.0297);
+
+  LocationProblem? failWith;
+  var requests = 0;
+
+  /// Requests that could show the permission prompt (`ask: true`).
+  var prompts = 0;
+  var openedAppSettings = 0;
+  var openedLocationSettings = 0;
+
+  @override
+  Future<TripLocation> currentLocation({bool ask = true}) async {
+    requests++;
+    if (ask) prompts++;
+    if (failWith != null) throw LocationFailure(failWith!);
+    return here;
+  }
+
+  @override
+  Future<void> openAppSettings() async => openedAppSettings++;
+
+  @override
+  Future<void> openLocationSettings() async => openedLocationSettings++;
+}
+
+/// [WeatherRepository] returning [weather], or throwing [failWith].
+class FakeWeatherRepository implements WeatherRepository {
+  FakeWeatherRepository({this.failWith});
+
+  static const weather = Weather(
+    temperatureC: 9,
+    pressureHpa: 998,
+    windDirection: 'SW',
+    windSpeed: 4,
+  );
+
+  WeatherFailure? failWith;
+  final requests = <(TripLocation, DateTime)>[];
+
+  @override
+  Future<Weather> weatherAt(TripLocation at, DateTime dateTime) async {
+    requests.add((at, dateTime));
+    if (failWith != null) throw failWith!;
+    return weather;
+  }
+}
+
+/// [ConditionsRepository] answering with a forecast built around the
+/// current time ([conditionsJson]); [failWith] makes downloads fail, and
+/// [copy] is what's "on the device".
+class FakeConditionsRepository implements ConditionsRepository {
+  FakeConditionsRepository({this.failWith, this.copy});
+
+  WeatherFailure? failWith;
+  FishingConditions? copy;
+  var loads = 0;
+
+  static FishingConditions sample({DateTime? fetchedAt}) {
+    final now = fetchedAt ?? DateTime.now();
+    return FishingConditions.fromApi(
+      conditionsJson(now),
+      location: FakeLocationRepository.here,
+      fetchedAt: now,
+    );
+  }
+
+  @override
+  Future<FishingConditions> load(TripLocation at) async {
+    loads++;
+    if (failWith != null) throw failWith!;
+    return copy = sample();
+  }
+
+  @override
+  Future<FishingConditions?> cached() async => copy;
+}
+
 /// [PhotoCache] in a temporary folder of the test run.
 PhotoCache testPhotoCache() =>
     PhotoCache(directory: () => Directory.systemTemp.createTemp('tunets_'));
@@ -340,6 +427,9 @@ Widget testApp({
   TripsRepository? trips,
   ProfileRepository? profiles,
   FakePhotoStorage? photos,
+  LocationRepository? location,
+  WeatherRepository? weather,
+  ConditionsRepository? conditions,
 }) {
   final storage = photos ?? FakePhotoStorage();
   return AppProviders(
@@ -350,6 +440,9 @@ Widget testApp({
     photoQueue: storage,
     photoCache: testPhotoCache(),
     species: FakeSpeciesRepository(),
+    location: location ?? FakeLocationRepository(),
+    weather: weather ?? FakeWeatherRepository(),
+    conditions: conditions ?? FakeConditionsRepository(),
     settings: SettingsRepository(testPrefs),
     analytics: const NoopAnalyticsService(),
     crashes: const NoopCrashReporter(),

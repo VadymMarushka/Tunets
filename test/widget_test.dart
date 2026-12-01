@@ -1,5 +1,6 @@
 import 'package:fishing_diary/core/widgets/trip_card.dart';
 import 'package:fishing_diary/data/models/user_profile.dart';
+import 'package:fishing_diary/data/repositories/location_repository.dart';
 import 'package:fishing_diary/data/repositories/settings_repository.dart';
 import 'package:fishing_diary/data/repositories/trips_repository.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fl;
@@ -273,6 +274,125 @@ void main() {
       expect(find.byType(TripCard), findsNothing);
     });
 
+    testWidgets('weather from the trip location fills editable fields; '
+        'offline the button is off', (tester) async {
+      await setWindow(tester, const Size(412, 915));
+      final trips = FakeTripsRepository();
+      final weather = FakeWeatherRepository();
+      await tester.pumpWidget(
+        testApp(
+          auth: FakeAuthRepository(signedIn: _vadym),
+          trips: trips,
+          weather: weather,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Home: the fishing conditions where the user is.
+      expect(find.text('Fishing conditions'), findsOneWidget);
+      expect(find.text('Good bite'), findsOneWidget);
+      // The reason is in a tooltip, not on the card.
+      expect(find.byTooltip('Steady pressure, light wind'), findsOneWidget);
+      expect(find.text('Today'), findsOneWidget);
+      // The month summary is on the phone too, under the recent trips.
+      expect(find.text('Summary'), findsOneWidget);
+      // Recent trips: compact tiles.
+      expect(find.text('Dnister River'), findsOneWidget);
+      expect(find.text('No catch'), findsNothing);
+      expect(find.byType(TripCard), findsNothing);
+
+      // A new trip takes the device location quietly: no location
+      // section in the form.
+      await tester.tap(find.byType(FloatingActionButton).last);
+      await tester.pumpAndSettle();
+      expect(find.text('Location'), findsNothing);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'e.g. Lake Svitiaz'),
+        'Village pond',
+      );
+
+      // "Fill weather" only writes into the fields…
+      final fill = find.widgetWithText(TextButton, 'Fill weather');
+      await tester.ensureVisible(fill);
+      await tester.tap(fill);
+      await tester.pumpAndSettle();
+      expect(weather.requests.single.$1, FakeLocationRepository.here);
+      expect(find.widgetWithText(TextField, '998'), findsOneWidget);
+      expect(find.text('Weather filled in'), findsOneWidget);
+      await flushNotices(tester);
+
+      // …which stay editable: the user's value is what gets saved.
+      await tester.enterText(find.widgetWithText(TextField, '9'), '12');
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+      await flushNotices(tester);
+      final saved = trips
+          .trips('u1')
+          .firstWhere((t) => t.waterBody == 'Village pond');
+      expect(saved.weather.temperatureC, 12);
+      expect(saved.weather.pressureHpa, 998);
+      expect(saved.weather.windLabel, 'SW 4 m/s');
+      expect(saved.location, FakeLocationRepository.here);
+
+      // At the water, without network: the button can't be pressed.
+      trips.goOffline();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(FloatingActionButton).last);
+      await tester.pumpAndSettle();
+      final button = tester.widget<TextButton>(
+        find.widgetWithText(TextButton, 'Fill weather'),
+      );
+      expect(button.onPressed, isNull);
+    });
+
+    testWidgets('location not allowed: the card says why, the form too', (
+      tester,
+    ) async {
+      await setWindow(tester, const Size(412, 915));
+      final location = FakeLocationRepository(failWith: LocationProblem.denied);
+      await tester.pumpWidget(
+        testApp(
+          auth: FakeAuthRepository(signedIn: _vadym),
+          location: location,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Allow location to see the conditions where you fish.'),
+        findsOneWidget,
+      );
+
+      // Allowed now: "Allow location" asks again and the forecast shows.
+      location.failWith = null;
+      await tapText(tester, 'Allow location');
+      expect(find.text('Today'), findsOneWidget);
+
+      // The form opens without asking for the location.
+      location.failWith = LocationProblem.denied;
+      final promptsBefore = location.prompts;
+      await tester.tap(find.byType(FloatingActionButton).last);
+      await tester.pumpAndSettle();
+      expect(location.prompts, promptsBefore);
+      expect(find.text('Location access was not allowed.'), findsNothing);
+
+      // "Fill weather" asks; refused — it says why, nothing is filled.
+      final fill = find.widgetWithText(TextButton, 'Fill weather');
+      await tester.ensureVisible(fill);
+      await tester.tap(fill);
+      await tester.pumpAndSettle();
+      expect(location.prompts, promptsBefore + 1);
+      expect(find.text('Location access was not allowed.'), findsOneWidget);
+      expect(find.widgetWithText(TextField, '998'), findsNothing);
+      await flushNotices(tester);
+
+      // Allowed on the second try: the weather is filled in right away.
+      location.failWith = null;
+      await tester.tap(fill);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextField, '998'), findsOneWidget);
+      await flushNotices(tester);
+    });
+
     testWidgets('trips that fail to load show Retry', (tester) async {
       await setWindow(tester, const Size(412, 915));
       final trips = FakeTripsRepository()
@@ -373,9 +493,11 @@ void main() {
         await setWindow(tester, const Size(1366, 768));
         await signIn(tester);
 
-        // S-4 Home with the summary column
+        // S-4 Home with the conditions and the summary column
         expect(find.byType(fl.NavigationView), findsOneWidget);
         expect(find.text('Summary'), findsOneWidget);
+        expect(find.text('Fishing conditions'), findsOneWidget);
+        expect(find.text('Tomorrow'), findsOneWidget);
 
         // S-5 + S-7 master–detail
         await tapText(tester, 'Trips');
@@ -445,7 +567,8 @@ void main() {
         await tester.tap(find.widgetWithText(fl.FilledButton, 'Sign in'));
         await tester.pumpAndSettle();
         expect(find.text('Recent trips'), findsOneWidget);
-        expect(find.text('Summary'), findsNothing);
+        // Narrow: the summary goes under the recent trips.
+        expect(find.text('Summary'), findsOneWidget);
       });
     });
 

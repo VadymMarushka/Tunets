@@ -25,7 +25,11 @@ abstract final class AppSizes {
   static const double authCard = 400;
   static const double contentMax = 1200;
   static const double masterPane = 380;
-  static const double summaryPane = 300;
+
+  /// Right column of the wide Home (conditions, summary): a third of the
+  /// page, within these bounds.
+  static const double summaryPane = 340;
+  static const double summaryPaneMax = 460;
   static const double minTouchTarget = 48;
 
   /// Windows dialogs (mockup `.f-dialog`).

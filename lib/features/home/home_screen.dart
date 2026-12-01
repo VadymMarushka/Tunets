@@ -21,14 +21,16 @@ import '../../core/widgets/brand.dart';
 import '../../core/widgets/progress.dart';
 import '../../core/widgets/section_header.dart';
 import '../../core/widgets/stat_tile.dart';
-import '../../core/widgets/trip_card.dart';
+import '../../data/models/trip.dart';
 import '../trips/bloc/trips_bloc.dart';
 import '../trips/trip_details_screen.dart';
 import '../trips/trip_form_screen.dart';
 import '../trips/trips_sync_badge.dart';
+import 'conditions_card.dart';
 
-/// S-4. Home (FR-3): greeting, sync status, recent trips and quick access to
-/// adding a trip. Wide windows also show a summary of the current month.
+/// S-4. Home (FR-3): greeting, sync status, fishing conditions where the
+/// user is, recent trips and quick access to adding a trip. Wide windows
+/// also show a summary of the current month.
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
@@ -81,7 +83,11 @@ class HomeScreen extends StatelessWidget {
 
           return SingleChildScrollView(
             padding: pagePadding(bottom: isFluent ? AppSpacing.l : 96),
+            // Windows: the full width, so the right column lines up with the
+            // header buttons even when the pane is collapsed (trips are
+            // tiles, so nothing stretches).
             child: ContentConstraint(
+              maxWidth: isFluent ? double.infinity : 1200,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -103,14 +109,33 @@ class HomeScreen extends StatelessWidget {
                       children: [
                         const Expanded(child: tripsColumn),
                         const SizedBox(width: AppSpacing.l),
-                        const SizedBox(
-                          width: AppSizes.summaryPane,
-                          child: _SummaryCard(),
+                        // About a third of the page: wide enough for the
+                        // weather tiles, the rest goes to the trips.
+                        SizedBox(
+                          width: (constraints.maxWidth / 3).clamp(
+                            AppSizes.summaryPane,
+                            AppSizes.summaryPaneMax,
+                          ),
+                          child: const Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              ConditionsCard(),
+                              SizedBox(height: AppSpacing.m),
+                              _SummaryCard(),
+                            ],
+                          ),
                         ),
                       ],
                     )
-                  else
+                  else ...[
+                    // Narrow (phone): conditions, recent trips, then the
+                    // month summary at the bottom.
+                    const ConditionsCard(),
+                    const SizedBox(height: AppSpacing.l),
                     tripsColumn,
+                    const SizedBox(height: AppSpacing.l),
+                    const _SummaryCard(),
+                  ],
                 ],
               ),
             ),
@@ -164,22 +189,93 @@ class _RecentTrips extends StatelessWidget {
                 ),
               );
             }
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final trip in state.trips.take(count)) ...[
-                  TripCard(
-                    trip: trip,
-                    onTap: () =>
-                        context.pushPage(TripDetailsScreen(tripId: trip.id)),
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                ],
-              ],
+            // Tiles fill the trips column: one per line on a phone; on wide
+            // windows as many columns as there are trips (up to 3), each at
+            // least 300 px.
+            final trips = state.trips.take(count).toList();
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                const gap = AppSpacing.sm;
+                final width = constraints.maxWidth;
+                final columns =
+                    ((width + gap) / (_RecentTripTile.minWidth + gap))
+                        .floor()
+                        .clamp(1, trips.length);
+                final tileWidth = (width - gap * (columns - 1)) / columns;
+                return Wrap(
+                  spacing: gap,
+                  runSpacing: gap,
+                  children: [
+                    for (final trip in trips)
+                      SizedBox(
+                        width: tileWidth,
+                        child: _RecentTripTile(
+                          trip: trip,
+                          onTap: () => context.pushPage(
+                            TripDetailsScreen(tripId: trip.id),
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
             );
           },
         ),
       ],
+    );
+  }
+}
+
+/// One trip on Home, compact: thumbnail; water body, date and the weather
+/// in three short lines (the catch is in the details: it doesn't fit).
+class _RecentTripTile extends StatelessWidget {
+  const _RecentTripTile({required this.trip, required this.onTap});
+
+  /// Narrowest tile on wide windows (fits three in the trips column).
+  static const minWidth = 300.0;
+
+  final Trip trip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final weather = trip.weather;
+    return AppCard(
+      onTap: onTap,
+      padding: const EdgeInsets.all(AppSpacing.sm),
+      child: Row(
+        children: [
+          FishThumbnail(size: 56, photoUrl: trip.coverPhoto?.url),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  trip.waterBody,
+                  style: AppTextStyles.bodyStrong(context),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  Formatters.tripDateTime(trip.dateTime),
+                  style: AppTextStyles.caption(context),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  '${weather.temperatureLabel} · ${weather.pressureLabel} · '
+                  '${weather.windLabel}',
+                  style: AppTextStyles.caption(context),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

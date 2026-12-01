@@ -1,7 +1,8 @@
-import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
+import 'package:cloud_firestore/cloud_firestore.dart' show GeoPoint, Timestamp;
 
 import 'catch_entry.dart';
 import 'stored_photo.dart';
+import 'trip_location.dart';
 
 class Weather {
   const Weather({
@@ -53,6 +54,7 @@ class Trip {
     this.catches = const [],
     this.notes = '',
     this.photo,
+    this.location,
   });
 
   factory Trip.fromJson(Map<String, dynamic> json) => Trip(
@@ -67,6 +69,10 @@ class Trip {
     ],
     notes: json['notes'] as String? ?? '',
     photo: _photoFrom(json),
+    location: switch (json['location']) {
+      final Map<String, dynamic> at => TripLocation.fromJson(at),
+      _ => null,
+    },
   );
 
   final String id;
@@ -80,6 +86,10 @@ class Trip {
   /// Photo of the trip itself (the place, the company), shown at the top
   /// of the trip (FR-5). Catch photos are in [catches].
   final StoredPhoto? photo;
+
+  /// Where the trip took place (device GPS when the trip was created);
+  /// "Fill weather" in the form takes the weather for this point.
+  final TripLocation? location;
 
   /// Document `users/{uid}/trips/{id}` in Cloud Firestore. The id is the
   /// document id, not a field; the date is a Firestore [Timestamp].
@@ -95,6 +105,13 @@ class Trip {
     ],
     notes: data['notes'] as String? ?? '',
     photo: _photoFrom(data),
+    location: switch (data['location']) {
+      final GeoPoint at => TripLocation(
+        latitude: at.latitude,
+        longitude: at.longitude,
+      ),
+      _ => null,
+    },
   );
 
   bool get hasCatch => catches.isNotEmpty;
@@ -131,6 +148,7 @@ class Trip {
     'catches': [for (final c in catches) c.toJson()],
     'notes': notes,
     if (photo != null) ...{'photoUrl': photo!.url, 'photoPath': photo!.path},
+    if (location != null) 'location': location!.toJson(),
   };
 
   /// Fields of the Firestore document (without the id and timestamps,
@@ -145,6 +163,11 @@ class Trip {
     // Always written, so an update that removes the photo clears them.
     'photoUrl': photo?.url,
     'photoPath': photo?.path,
+    // A Firestore GeoPoint; null clears it, like the photo.
+    'location': switch (location) {
+      final at? => GeoPoint(at.latitude, at.longitude),
+      null => null,
+    },
   };
 
   Trip copyWith({
@@ -153,6 +176,8 @@ class Trip {
     List<CatchEntry>? catches,
     StoredPhoto? photo,
     bool clearPhoto = false,
+    TripLocation? location,
+    bool clearLocation = false,
   }) => Trip(
     id: id ?? this.id,
     dateTime: dateTime,
@@ -162,6 +187,7 @@ class Trip {
     catches: catches ?? this.catches,
     notes: notes,
     photo: clearPhoto ? null : (photo ?? this.photo),
+    location: clearLocation ? null : (location ?? this.location),
   );
 
   static StoredPhoto? _photoFrom(Map<String, dynamic> data) {
