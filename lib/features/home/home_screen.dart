@@ -105,14 +105,19 @@ class HomeScreen extends StatelessWidget {
                   ],
                   const SizedBox(height: AppSpacing.l),
                   if (wide)
-                    const Row(
+                    Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(child: tripsColumn),
-                        SizedBox(width: AppSpacing.l),
+                        const Expanded(child: tripsColumn),
+                        const SizedBox(width: AppSpacing.l),
+                        // About a third of the page: wide enough for the
+                        // weather tiles, the rest goes to the trips.
                         SizedBox(
-                          width: AppSizes.summaryPane,
-                          child: Column(
+                          width: (constraints.maxWidth / 3).clamp(
+                            AppSizes.summaryPane,
+                            AppSizes.summaryPaneMax,
+                          ),
+                          child: const Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               ConditionsCard(),
@@ -181,8 +186,9 @@ class _RecentTrips extends StatelessWidget {
                 ),
               );
             }
-            // Small tiles: one per line on a phone, a grid of up to 3 on
-            // wide windows, so a trip never stretches across the screen.
+            // Tiles fill the trips column: one per line on a phone; on wide
+            // windows as many columns as there are trips (up to 3), each at
+            // least 300 px.
             final trips = state.trips.take(count).toList();
             return LayoutBuilder(
               builder: (context, constraints) {
@@ -191,7 +197,7 @@ class _RecentTrips extends StatelessWidget {
                 final columns =
                     ((width + gap) / (_RecentTripTile.minWidth + gap))
                         .floor()
-                        .clamp(1, count);
+                        .clamp(1, trips.length);
                 final tileWidth = (width - gap * (columns - 1)) / columns;
                 return Wrap(
                   spacing: gap,
