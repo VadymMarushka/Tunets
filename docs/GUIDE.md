@@ -74,15 +74,18 @@ lib/
 │   └── widgets/              спільні віджети (вимога методички, п. 5)
 │       └── fluent/           виправлені копії пікерів дати й часу з fluent_ui (ЛР6)
 ├── data/                     дані
-│   ├── models/               Trip, Weather, CatchEntry, StoredPhoto, UserProfile
-│   │                         (toJson/fromJson для файлу, toFirestore/fromFirestore)
+│   ├── models/               Trip, Weather, CatchEntry, StoredPhoto, UserProfile, TripLocation,
+│   │                         FishingConditions, HourlyWeather
+│   │                         (toJson/fromJson для файлу, toFirestore/fromFirestore, fromApi)
+│   ├── remote/               OpenMeteoClient — Dio-клієнт REST API погоди з інтерсептором
 │   └── repositories/         Auth (Firebase Auth), Trips / Profile / Species (Firestore),
-│                             PhotoStorage (Supabase + офлайн-черга), Settings (SharedPreferences)
+│                             PhotoStorage (Supabase + офлайн-черга), Settings (SharedPreferences),
+│                             Location (geolocator), Weather / Conditions (Open-Meteo)
 └── features/                 екрани, згруповані за функціями; у кожного свій bloc/
     ├── auth/                 S-1, S-2, S-3 + bloc/AuthFormBloc
-    ├── home/                 S-4
+    ├── home/                 S-4 + картка ConditionsCard + bloc/ConditionsBloc
     ├── trips/                S-5, S-6, S-7 + bloc/: TripsBloc, CreateTripBloc,
-    │                         UpdateTripBloc, SpeciesBloc
+    │                         UpdateTripBloc, SpeciesBloc, TripLocationBloc, WeatherBloc
     ├── photos/               bloc/: PhotoUploadBloc (одне фото), PhotoSyncBloc (офлайн-черга)
     └── profile/              S-8 + bloc/ProfileBloc
 ```
@@ -117,9 +120,13 @@ lib/
   `returnToRoot()`. Далі екран змінює `AuthGate` (див. розділ 5).
 * **home_screen** — привітання, бейдж синхронізації `TripsSyncBadge` (Synced /
   Not synced yet / Offline), останні 3 виїзди з `TripsBloc`
-  (`BlocBuilder`: індикатор / порожній стан / список). На широкому вікні справа
-  `_SummaryCard` (статистика за поточний місяць). Ім'я і фото — `context.currentUser`;
-  тап по аватару відкриває вкладку Profile.
+  (`BlocBuilder`: індикатор / порожній стан / список). Картка **Fishing conditions**
+  ([conditions_card.dart](../lib/features/home/conditions_card.dart), `ConditionsBloc`):
+  погода там, де користувач зараз, — тиск і його зміна, вітер, підказка про кльов,
+  3 дні, схід і захід сонця, «Updated at …» / «Offline · updated …». На телефоні вона
+  під привітанням, на широкому вікні — справа над `_SummaryCard` (статистика за
+  поточний місяць). Ім'я і фото — `context.currentUser`; тап по аватару відкриває
+  вкладку Profile.
 * **trips_screen** — список з `TripsBloc` (`BlocBuilder`), помилка завантаження →
   `_LoadError` з кнопкою Retry. Пошук, фільтр і вибраний виїзд — ефемерний стан
   екрана (`setState`). На вузькому екрані — просто список (тап відкриває деталі
@@ -129,6 +136,8 @@ lib/
   `TripDetailsView` — сам вміст (його ж показує права панель у master–detail):
   угорі фото виїзду (`Trip.coverPhoto`: власне фото, інакше перше фото улову),
   мініатюри улову відкриваються на весь екран (`showPhotoViewer`).
+  Якщо у виїзду є координати — рядок «📍 49.8397, 24.0297 · Open on map»
+  (`url_launcher`, OpenStreetMap у браузері або застосунку карт).
   `confirmDeleteTrip(context, trip)` — діалог і подія `TripDeleted(trip)` (видаляє й фото).
   Android: кнопка Share ([trip_share.dart](../lib/features/trips/trip_share.dart),
   `share_plus`, текст + перше фото). Windows: Del — видалити, Ctrl+E — редагувати.
@@ -141,6 +150,13 @@ lib/
   стану успіху. Вийшли без збереження — завантажені тут фото видаляються.
   Види риби — з `SpeciesBloc`, підказки водойм — водойми власних виїздів.
   Порожній рядок улову ігнорується. Windows: Ctrl+S — зберегти.
+  **Місце й погода:** новий виїзд одразу бере координати пристрою (`TripLocationBloc`,
+  [trip_location_row.dart](../lib/features/trips/trip_location_row.dart): Remove / Update /
+  Use current location); редагування саме місце не бере — вдома записався б дім.
+  «Fill weather» ([fill_weather_button.dart](../lib/features/trips/fill_weather_button.dart),
+  `WeatherBloc`) бере погоду Open-Meteo для цих координат і часу виїзду і **лише
+  вписує значення в поля** — вони лишаються редагованими, без діалогів; зберігається
+  те, що в полях. Кнопка вимкнена без координат або без мережі.
 * **profile_screen** — свій `ProfileBloc` (`ProfileStarted` поєднує акаунт Firebase
   Auth з документом `users/{uid}` у Firestore і стежить за ним). Секції:
   `_PersonalInfoSection` (ім'я, телефон, фото: `showProfilePhotoPicker` →
@@ -267,12 +283,15 @@ lib/
 | [`CreateTripBloc`](../lib/features/trips/bloc/create_trip_bloc.dart) | у формі нового виїзду | `CreateTripRequested(trip)` → `TripCreateInitialState` / `TripCreatingState` / `TripCreateSuccessState(trip)` / `TripCreateErrorState(message)` | форма |
 | [`UpdateTripBloc`](../lib/features/trips/bloc/update_trip_bloc.dart) | у формі редагування | `UpdateTripRequested(original, updated)` → `TripUpdatingState` / `TripUpdateSuccessState` / `TripUpdateErrorState`; після успіху видаляє прибрані фото | форма |
 | [`PhotoUploadBloc`](../lib/features/photos/bloc/photo_upload_bloc.dart) | на кожне фото (форма, профіль) | `PhotoPicked(bytes)`, `PhotoUploadRetried`, `PhotoRemoved` → `PhotoEmpty` / `PhotoProcessing` / `PhotoUploading` / `PhotoUploaded(photo)` / `PhotoUploadFailure(message, canRetry)`; `close(discardDraft: true)` прибирає незбережені фото | `PhotoSlot`, профіль |
+| [`ConditionsBloc`](../lib/features/home/bloc/conditions_bloc.dart) | над застосунком | `ConditionsRequested({force})` (`droppable`): координати → прогноз; копія молодша за годину не завантажується вдруге → `ConditionsState{initial/loading/ready/failure, conditions, isStale, failure}`; без мережі чи місця — копія з пристрою (`isStale`) | картка Fishing conditions |
+| [`TripLocationBloc`](../lib/features/trips/bloc/trip_location_bloc.dart) | у формі виїзду | `TripLocationRequested`, `TripLocationCleared` → `TripLocationState{none/loading/found/error, location, failure}` (при помилці збережене раніше місце лишається) | рядок Location, «Save» |
+| [`WeatherBloc`](../lib/features/trips/bloc/weather_bloc.dart) | у формі виїзду | `WeatherRequested(location, dateTime)` (`restartable`) → `WeatherInitial` / `WeatherLoading` / `WeatherLoaded(weather)` / `WeatherError(message)` | «Fill weather», поля погоди |
 | [`AuthFormBloc`](../lib/features/auth/bloc/auth_form_bloc.dart) | у кожному з S-1/S-2/S-3 | `SignInSubmitted`, `RegisterSubmitted`, `PasswordResetRequested` → `AuthFormState{initial/loading/success/failure, message}` | ці екрани |
 | [`ProfileBloc`](../lib/features/profile/bloc/profile_bloc.dart) | у `ProfileScreen` | `ProfileStarted` (акаунт + `users/{uid}` наживо), `ProfileSaved(name, phone)`, `ProfilePhotoChanged(photo?)`, `ProfilePasswordChangeRequested` → `ProfileState{user, action, result}` | секції профілю |
 
 **Де що лежить** — [app_providers.dart](../lib/app/app_providers.dart):
 `MultiRepositoryProvider` (репозиторії й сервіси, `context.read<AuthRepository>()`) →
-`MultiBlocProvider` (глобальні блоки: Auth, Theme, Trips, Species, PhotoSync) → `_SessionSync` → `TunetsApp`.
+`MultiBlocProvider` (глобальні блоки: Auth, Theme, Trips, Species, PhotoSync, Conditions) → `_SessionSync` → `TunetsApp`.
 Глобальні блоки стоять **над** `MaterialApp`/`FluentApp`, бо форма виїзду
 (`pushFullScreen` на Android) і діалоги відкриваються в кореневому `Navigator`,
 який є **сусідом** `AuthGate`, а не нащадком — блок нижче вони б не побачили.
@@ -280,7 +299,8 @@ lib/
 `_SessionSync` — два слухачі. `AuthBloc`: при зміні uid — `TripsUserChanged(uid)`,
 `PhotoSyncUserChanged(uid)`, `SpeciesRequested` і uid у звіти про помилки.
 `TripsBloc`: коли `isOffline` змінюється з true на false (Firestore знову бачить
-сервер — мережа повернулась), запускає `PhotoSyncRequested` і оновлює види риби.
+сервер — мережа повернулась), запускає `PhotoSyncRequested`, оновлює види риби і,
+якщо прогноз на Home не завантажився через мережу, — `ConditionsRequested`.
 
 **Ефемерний стан** лишається в `setState`: пошук і фільтр списку, вибраний виїзд,
 значення відкритої форми, «посилання надіслано на …».
@@ -305,7 +325,8 @@ users/{uid}                  name, email, phone, photoUrl, photoPath, createdAt,
 users/{uid}/trips/{tripId}   dateTime (Timestamp), waterBody, weather{temperatureC,
                              pressureHpa, windDirection, windSpeed}, tackle[],
                              catches[{species, weightKg, count, photoUrl?, photoPath?}],
-                             notes, photoUrl?, photoPath?, createdAt, updatedAt
+                             notes, photoUrl?, photoPath?, location? (GeoPoint),
+                             createdAt, updatedAt
 species/{id}                 name, order       (довідник, лише читання; заповнюється в консолі)
 ```
 
@@ -358,8 +379,40 @@ Firestore → Rules → Publish): свої `users/{uid}` і `trips` бачить
 Блоки знають лише інтерфейси; у тестах — фейки з [test/fakes.dart](../test/fakes.dart)
 і `fake_cloud_firestore`.
 
-**Погода** вводиться вручну. Автозаповнення через Open-Meteo (dio) було в ЛР6, але
-прибране: геокодер не знає більшості водойм, а на рибалці зазвичай немає мережі.
+### Погода: Open-Meteo + геолокація (ЛР6, завдання 9)
+
+Погоду беремо за **координатами пристрою**, а не за назвою водойми: геокодер не знає
+сільських ставків, а GPS працює і без мережі. REST API — безкоштовний
+[Open-Meteo](https://open-meteo.com) без ключа, запити через `dio`.
+
+* [open_meteo_client.dart](../lib/data/remote/open_meteo_client.dart) — `OpenMeteoClient`:
+  один `Dio` (тайм-аути 10 с, JSON) з `InterceptorsWrapper`: лог запитів і відповідей у
+  debug, `DioException` → `WeatherFailure` з текстом для користувача
+  (`isOffline` — немає мережі; для 400 — причина з `{"reason": …}`).
+* [location_repository.dart](../lib/data/repositories/location_repository.dart) —
+  `GeolocatorLocationRepository.currentLocation()`: служба увімкнена → дозвіл (запит) →
+  `getCurrentPosition(accuracy: low, timeLimit: 15 с)`, інакше остання відома позиція.
+  `LocationFailure(serviceDisabled / denied / deniedForever / unavailable)`;
+  `openAppSettings()`, `openLocationSettings()`.
+* [trip_location.dart](../lib/data/models/trip_location.dart) — `TripLocation`:
+  зберігається 4 знаки (~10 м), у запит погоди йде `forWeather` — 2 знаки (~1 км,
+  приватність); `mapUrl` — OpenStreetMap.
+* [weather_repository.dart](../lib/data/repositories/weather_repository.dart) —
+  `OpenMeteoWeatherRepository.weatherAt(location, dateTime)`: `/v1/forecast` (90 днів
+  назад … 15 уперед) або `archive-api …/v1/archive` (старіші дати),
+  `hourly=temperature_2m,surface_pressure,wind_speed_10m,wind_direction_10m`,
+  `wind_speed_unit=ms`, `timezone=auto`; найближча година → `Weather`
+  ([weather_api.dart](../lib/data/models/weather_api.dart), `HourlyWeather`).
+* [conditions_repository.dart](../lib/data/repositories/conditions_repository.dart) —
+  `CachedConditionsRepository`: `/v1/forecast` з `current=…`, `hourly=surface_pressure`,
+  `daily=…sunrise,sunset…`, `past_days=1`, `forecast_days=3`. Сиру відповідь разом із
+  місцем і часом пише в `<app support>/conditions.json`; `cached()` читає її назад.
+* [fishing_conditions.dart](../lib/data/models/fishing_conditions.dart) —
+  `FishingConditions.fromApi`: поточна погода, дні, `pressureTrend` (зміна тиску за
+  останні 3 год і наступні 6 год з погодинних значень), `biteHint`:
+  **poor** — вітер ≥ 9 м/с або тиск падає більше ніж на 4 гПа за 6 год;
+  **good** — |Δp| ≤ 2 гПа за 6 год і вітер < 6 м/с; інакше **fair**.
+  Коди WMO → `SkyKind` (ясно, хмарно, дощ…).
 
 ---
 
@@ -370,6 +423,8 @@ Firestore → Rules → Publish): свої `users/{uid}` і `trips` бачить
 | Вхід / реєстрація | Firebase Auth | Firebase Auth | [auth_repository.dart](../lib/data/repositories/auth_repository.dart) |
 | Дані (ЛР6) | Cloud Firestore | Cloud Firestore | [trips_repository.dart](../lib/data/repositories/trips_repository.dart), [profile_repository.dart](../lib/data/repositories/profile_repository.dart) |
 | Фото (ЛР6) | Supabase Storage | Supabase Storage | [photo_storage_repository.dart](../lib/data/repositories/photo_storage_repository.dart) |
+| Погода (ЛР6) | Open-Meteo (REST, dio) | Open-Meteo (REST, dio) | [open_meteo_client.dart](../lib/data/remote/open_meteo_client.dart) |
+| Місцезнаходження (ЛР6) | geolocator (наближене) | geolocator (служби розташування Windows) | [location_repository.dart](../lib/data/repositories/location_repository.dart) |
 | Аналітика | Firebase Analytics | Aptabase | [analytics_service.dart](../lib/core/services/analytics_service.dart) |
 | Звіти про помилки | Firebase Crashlytics | Sentry | [crash_reporter.dart](../lib/core/services/crash_reporter.dart) |
 
@@ -397,7 +452,9 @@ context.read<CrashReporter>().recordError(error, stack, reason: 'sign_in');
   вставити адресу з `/rest/v1/`, застосунок сам відкине шлях.
 * **Події аналітики:** `login`, `sign_up`, `screen_view` + власні з `AnalyticsEvents`
   (`password_reset_requested`, `profile_updated`, `profile_photo_changed`,
-  `password_changed`, `sign_out`). Email і паролі в події не передаються.
+  `password_changed`, `sign_out`, `trip_created`, `trip_updated`,
+  `trip_location_saved`, `weather_filled`, `conditions_loaded`). Email, паролі й
+  координати в події не передаються.
 * **Перевірка звітів:** Profile → Diagnostics → «Send test error» (нефатальна) або
   «Crash the app» (збій). Crashlytics надсилає звіт про збій **під час наступного
   запуску**, тож застосунок треба відкрити ще раз.
@@ -440,6 +497,15 @@ context.read<CrashReporter>().recordError(error, stack, reason: 'sign_in');
 Перший раз: скопіювати `env.example.json` → `env.json` і вписати ключі Sentry,
 Aptabase і Supabase. Для Windows-збірки з плагінами потрібен **режим розробника** Windows
 (Settings → System → For developers → Developer Mode).
+
+**Місцезнаходження** (картка Fishing conditions, місце виїзду):
+* Windows — Settings → Privacy & security → **Location**: увімкнути «Location services»
+  і «Let desktop apps access your location». Без цього картка пише, де це ввімкнути.
+* Android — при першому відкритті Home система питає дозвіл (*приблизне*
+  місцезнаходження, `ACCESS_COARSE_LOCATION`). Відхилили назавжди — кнопка
+  «Open settings» відкриває налаштування застосунку.
+* Після зміни [firestore.rules](../firestore.rules) (поле `location`) їх треба знову
+  опублікувати в Firebase Console, інакше сервер відхилить виїзд з координатами.
 
 ```bash
 flutter run -d windows --dart-define-from-file=env.json      # Windows

@@ -232,10 +232,10 @@ class FishingConditions {
     for (var i = 0; i < times.length; i++) {
       if (!times[i].isAfter(at)) now = i;
     }
-    double? at_(int i) => i >= 0 && i < pressure.length ? pressure[i] : null;
+    double? hour(int i) => i >= 0 && i < pressure.length ? pressure[i] : null;
     double? change(int from, int to) {
-      final a = at_(from);
-      final b = at_(to);
+      final a = hour(from);
+      final b = hour(to);
       return a == null || b == null ? null : b - a;
     }
 
