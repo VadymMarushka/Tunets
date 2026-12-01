@@ -11,13 +11,17 @@ import 'core/platform/platform_style.dart';
 import 'core/services/analytics_service.dart';
 import 'core/services/crash_reporter.dart';
 import 'core/services/photo_cache.dart';
+import 'data/remote/open_meteo_client.dart';
 import 'data/repositories/auth_repository.dart';
+import 'data/repositories/conditions_repository.dart';
+import 'data/repositories/location_repository.dart';
 import 'data/repositories/offline_photo_storage.dart';
 import 'data/repositories/photo_storage_repository.dart';
 import 'data/repositories/profile_repository.dart';
 import 'data/repositories/settings_repository.dart';
 import 'data/repositories/species_repository.dart';
 import 'data/repositories/trips_repository.dart';
+import 'data/repositories/weather_repository.dart';
 import 'firebase_options.dart';
 
 /// Keys passed at build time:
@@ -100,6 +104,9 @@ Future<void> main() async {
     ),
   );
 
+  // Open-Meteo REST API (weather), one Dio client for both repositories.
+  final openMeteo = OpenMeteoClient();
+
   runApp(
     AppProviders(
       auth: FirebaseAuthRepository(),
@@ -109,6 +116,9 @@ Future<void> main() async {
       photoQueue: photos,
       photoCache: PhotoCache(),
       species: CachedSpeciesRepository(),
+      location: GeolocatorLocationRepository(),
+      weather: OpenMeteoWeatherRepository(client: openMeteo),
+      conditions: CachedConditionsRepository(client: openMeteo),
       settings: SettingsRepository(prefs),
       analytics: analytics,
       crashes: crashes,

@@ -29,5 +29,27 @@ abstract final class Formatters {
   /// `2.3 kg` — one decimal, as in the mockup.
   static String kg(double value) => '${value.toStringAsFixed(1)} kg';
 
+  /// `Mon`
+  static String weekday(DateTime d) => _weekdays[d.weekday - 1];
+
+  /// When something was updated, relative to [now]: `at 07:40`,
+  /// `yesterday 19:10`, `29 Nov 19:10`.
+  static String updatedWhen(DateTime d, DateTime now) {
+    final day = DateTime(d.year, d.month, d.day);
+    final today = DateTime(now.year, now.month, now.day);
+    final days = today.difference(day).inDays;
+    if (days == 0) return 'at ${time(d)}';
+    if (days == 1) return 'yesterday ${time(d)}';
+    return '${d.day} ${_months[d.month - 1]} ${time(d)}';
+  }
+
+  /// A change with its sign, rounded: `+2`, `−3` (minus sign), `0`.
+  static String signed(double value) {
+    final n = value.round();
+    if (n > 0) return '+$n';
+    if (n < 0) return '−${-n}';
+    return '0';
+  }
+
   static String _twoDigits(int n) => n.toString().padLeft(2, '0');
 }

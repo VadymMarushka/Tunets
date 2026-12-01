@@ -24,6 +24,9 @@ abstract final class AnalyticsEvents {
   static const signOut = 'sign_out';
   static const tripCreated = 'trip_created';
   static const tripUpdated = 'trip_updated';
+  static const tripLocationSaved = 'trip_location_saved';
+  static const weatherFilled = 'weather_filled';
+  static const conditionsLoaded = 'conditions_loaded';
 }
 
 // ===== Android (Material 3) =====

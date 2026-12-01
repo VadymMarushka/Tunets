@@ -66,6 +66,12 @@ abstract final class AppIcons {
   static IconData get retry => _pick(Icons.refresh, fl.FluentIcons.refresh);
   static IconData get share =>
       _pick(Icons.share_outlined, fl.FluentIcons.share);
+  static IconData get weatherFill =>
+      _pick(Icons.cloud_download_outlined, fl.FluentIcons.cloud_download);
+  static IconData get location =>
+      _pick(Icons.location_on_outlined, fl.FluentIcons.map_pin);
+  static IconData get map =>
+      _pick(Icons.map_outlined, fl.FluentIcons.map_directions);
   static IconData get error =>
       _pick(Icons.error_outline, fl.FluentIcons.error_badge);
   static IconData get notes =>
@@ -79,6 +85,18 @@ abstract final class AppIcons {
   static const IconData temperature = Icons.device_thermostat;
   static const IconData pressure = Icons.speed;
   static const IconData wind = Icons.air;
+  static const IconData sunrise = Icons.wb_twilight;
+  static const IconData sunset = Icons.nights_stay_outlined;
+  static const IconData trendUp = Icons.north_east;
+  static const IconData trendDown = Icons.south_east;
+  static const IconData trendFlat = Icons.east;
+  static const IconData skyClear = Icons.wb_sunny_outlined;
+  static const IconData skyPartlyCloudy = Icons.wb_cloudy_outlined;
+  static const IconData skyCloudy = Icons.cloud_outlined;
+  static const IconData skyFog = Icons.foggy;
+  static const IconData skyRain = Icons.water_drop_outlined;
+  static const IconData skySnow = Icons.ac_unit;
+  static const IconData skyStorm = Icons.thunderstorm_outlined;
   static const IconData weight = Icons.scale_outlined;
   static const IconData visibility = Icons.visibility_outlined;
   static const IconData visibilityOff = Icons.visibility_off_outlined;

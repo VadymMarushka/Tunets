@@ -5,12 +5,16 @@ import '../core/services/analytics_service.dart';
 import '../core/services/crash_reporter.dart';
 import '../core/services/photo_cache.dart';
 import '../data/repositories/auth_repository.dart';
+import '../data/repositories/conditions_repository.dart';
+import '../data/repositories/location_repository.dart';
 import '../data/repositories/offline_photo_storage.dart';
 import '../data/repositories/photo_storage_repository.dart';
 import '../data/repositories/profile_repository.dart';
 import '../data/repositories/settings_repository.dart';
 import '../data/repositories/species_repository.dart';
 import '../data/repositories/trips_repository.dart';
+import '../data/repositories/weather_repository.dart';
+import '../features/home/bloc/conditions_bloc.dart';
 import '../features/photos/bloc/photo_sync_bloc.dart';
 import '../features/trips/bloc/species_bloc.dart';
 import '../features/trips/bloc/trips_bloc.dart';
@@ -26,8 +30,9 @@ import 'bloc/theme_bloc.dart';
 ///   the root navigator, next to (not under) the home page, and still need
 ///   them.
 ///
-/// `main.dart` passes the real implementations (Firebase, Supabase),
-/// tests pass fakes.
+/// `main.dart` passes the real implementations (Firebase, Supabase,
+/// Open-Meteo, geolocator),
+/// and tests pass fakes.
 class AppProviders extends StatelessWidget {
   const AppProviders({
     super.key,
@@ -38,6 +43,9 @@ class AppProviders extends StatelessWidget {
     required this.photoQueue,
     required this.photoCache,
     required this.species,
+    required this.location,
+    required this.weather,
+    required this.conditions,
     required this.settings,
     required this.analytics,
     required this.crashes,
@@ -53,6 +61,13 @@ class AppProviders extends StatelessWidget {
   final PendingPhotoQueue photoQueue;
   final PhotoCache photoCache;
   final SpeciesRepository species;
+
+  /// Device location (new trips, the Home conditions card).
+  final LocationRepository location;
+
+  /// Open-Meteo: weather of a trip, conditions for the Home card.
+  final WeatherRepository weather;
+  final ConditionsRepository conditions;
   final SettingsRepository settings;
   final AnalyticsService analytics;
   final CrashReporter crashes;
@@ -69,6 +84,9 @@ class AppProviders extends StatelessWidget {
         RepositoryProvider<PendingPhotoQueue>.value(value: photoQueue),
         RepositoryProvider<PhotoCache>.value(value: photoCache),
         RepositoryProvider<SpeciesRepository>.value(value: species),
+        RepositoryProvider<LocationRepository>.value(value: location),
+        RepositoryProvider<WeatherRepository>.value(value: weather),
+        RepositoryProvider<ConditionsRepository>.value(value: conditions),
         RepositoryProvider<SettingsRepository>.value(value: settings),
         RepositoryProvider<AnalyticsService>.value(value: analytics),
         RepositoryProvider<CrashReporter>.value(value: crashes),
@@ -106,6 +124,14 @@ class AppProviders extends StatelessWidget {
               crashes: context.read(),
             ),
           ),
+          BlocProvider(
+            create: (context) => ConditionsBloc(
+              location: context.read(),
+              conditions: context.read(),
+              analytics: context.read(),
+              crashes: context.read(),
+            ),
+          ),
         ],
         child: _SessionSync(child: child),
       ),
@@ -115,8 +141,9 @@ class AppProviders extends StatelessWidget {
 
 /// Keeps the other blocs and services in step with the session: watches
 /// the signed-in user's trips (clears them on sign out), loads the species
-/// list, uploads photos taken offline when the network is back, and links
-/// crash reports to the user (uid only, no email).
+/// list, uploads photos taken offline and refreshes the Home forecast when
+/// the network is back, and links crash reports to the user (uid only, no
+/// email).
 class _SessionSync extends StatelessWidget {
   const _SessionSync({required this.child});
 
@@ -149,6 +176,13 @@ class _SessionSync extends StatelessWidget {
           listener: (context, state) {
             context.read<PhotoSyncBloc>().add(const PhotoSyncRequested());
             context.read<SpeciesBloc>().add(const SpeciesRequested());
+            // The Home forecast couldn't be downloaded for lack of
+            // network: try again now. (Not after a location problem —
+            // that would ask for the permission out of the blue.)
+            final conditions = context.read<ConditionsBloc>();
+            if (conditions.state.failure is WeatherFailure) {
+              conditions.add(const ConditionsRequested());
+            }
           },
         ),
       ],

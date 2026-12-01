@@ -148,6 +148,79 @@ abstract final class AppStrings {
   static const tripUpdated = 'Changes saved';
   static const savingTrip = 'Saving…';
 
+  // Trip location (device GPS) and weather from Open-Meteo (LR6, task 9)
+  static const location = 'Location';
+  static String locationSaved(String coordinates) =>
+      'Location saved ($coordinates)';
+  static const gettingLocation = 'Getting location…';
+  static const noLocation = 'No location';
+  static const useCurrentLocation = 'Use current location';
+  static const update = 'Update';
+  static const openOnMap = 'Open on map';
+  static const couldNotOpenMap = "Couldn't open the map";
+  static const fillWeather = 'Fill weather';
+  static const fillWeatherHint =
+      'Weather at the trip location and time, from Open-Meteo. '
+      'You can change the values before saving.';
+  static const fillWeatherOffline =
+      'Available online. Enter the weather by hand, or fill it in later '
+      'at home: past days are in the weather archive too.';
+  static const fillWeatherNoLocation =
+      'Save the trip location to fill the weather';
+  static const weatherFilled = 'Weather filled in — you can edit it';
+
+  // Location problems (trip form and the Home conditions card)
+  static const locationOff = 'Location is turned off on this device.';
+  static const locationOffWindows =
+      'Location is off. Turn it on in Settings → Privacy & security → '
+      'Location, and let desktop apps access your location.';
+  static const locationDenied = 'Location access was not allowed.';
+  static const locationBlocked =
+      'Location is blocked for Tunets. Allow it in the app settings.';
+  static const locationUnavailable =
+      "Couldn't get the location. Try again in the open.";
+  static const allowLocation = 'Allow location';
+  static const openSettings = 'Open settings';
+  static const tryAgain = 'Try again';
+
+  // Home: fishing conditions card (Open-Meteo forecast for the location)
+  static const fishingConditions = 'Fishing conditions';
+  static const conditionsAllowLocation =
+      'Allow location to see the conditions where you fish.';
+  static const conditionsNeedNetwork =
+      'Connect to the internet to load the forecast.';
+  static const conditionsLoading = 'Loading the forecast…';
+  static const refresh = 'Refresh';
+  static const biteGood = 'Good bite';
+  static const biteFair = 'Fair bite';
+  static const bitePoor = 'Poor bite';
+  static const biteStable = 'Steady pressure, light wind';
+  static const bitePressureFalling = 'Pressure falling fast';
+  static const biteStrongWind = 'Strong wind';
+  static const biteChanging = 'Pressure or wind changing';
+  static const sunrise = 'Sunrise';
+  static const sunset = 'Sunset';
+  static const today = 'Today';
+  static const tomorrow = 'Tomorrow';
+  static const pressureRising = 'Pressure rising';
+  static const pressureFalling = 'Pressure falling';
+  static const pressureSteady = 'Pressure steady';
+  static String pressureLast3h(String change) => '$change hPa in 3 h';
+  static String pressureNext6h(String change) => '$change hPa next 6 h';
+  static String updatedAt(String when) => 'Updated $when';
+  static String offlineUpdatedAt(String when) => 'Offline · updated $when';
+  static String notUpdatedAt(String when) => 'Not updated · from $when';
+  static const sky = {
+    'clear': 'Clear',
+    'partlyCloudy': 'Partly cloudy',
+    'cloudy': 'Cloudy',
+    'fog': 'Fog',
+    'drizzle': 'Drizzle',
+    'rain': 'Rain',
+    'snow': 'Snow',
+    'storm': 'Thunderstorm',
+  };
+
   // Species list (Firestore, copy on the device)
   static const speciesOffline =
       'Connect to the internet to load the species list';

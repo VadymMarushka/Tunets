@@ -8,16 +8,22 @@ import 'package:fishing_diary/core/services/crash_reporter.dart';
 import 'package:fishing_diary/data/models/catch_entry.dart';
 import 'package:fishing_diary/data/models/stored_photo.dart';
 import 'package:fishing_diary/data/models/trip.dart';
+import 'package:fishing_diary/data/models/trip_location.dart';
 import 'package:fishing_diary/data/models/user_profile.dart';
+import 'package:fishing_diary/data/repositories/location_repository.dart';
 import 'package:fishing_diary/data/repositories/settings_repository.dart';
 import 'package:fishing_diary/data/repositories/trips_repository.dart';
+import 'package:fishing_diary/data/repositories/weather_repository.dart';
 import 'package:fishing_diary/features/auth/bloc/auth_form_bloc.dart';
+import 'package:fishing_diary/features/home/bloc/conditions_bloc.dart';
 import 'package:fishing_diary/features/photos/bloc/photo_upload_bloc.dart';
 import 'package:fishing_diary/features/profile/bloc/profile_bloc.dart';
 import 'package:fishing_diary/features/trips/bloc/create_trip_bloc.dart';
 import 'package:fishing_diary/features/trips/bloc/species_bloc.dart';
+import 'package:fishing_diary/features/trips/bloc/trip_location_bloc.dart';
 import 'package:fishing_diary/features/trips/bloc/trips_bloc.dart';
 import 'package:fishing_diary/features/trips/bloc/update_trip_bloc.dart';
+import 'package:fishing_diary/features/trips/bloc/weather_bloc.dart';
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
@@ -645,5 +651,209 @@ void main() {
       expect(bloc.state, const ThemeState(ThemeMode.light));
       await bloc.close();
     });
+  });
+
+  group('ConditionsBloc', () {
+    final now = DateTime(2026, 12, 1, 14, 20);
+
+    ConditionsBloc build(
+      FakeConditionsRepository conditions, {
+      FakeLocationRepository? location,
+    }) => ConditionsBloc(
+      location: location ?? FakeLocationRepository(),
+      conditions: conditions,
+      analytics: analytics,
+      crashes: crashes,
+      now: () => now,
+    );
+
+    blocTest<ConditionsBloc, ConditionsState>(
+      'location → forecast',
+      build: () => build(FakeConditionsRepository()),
+      act: (bloc) => bloc.add(const ConditionsRequested()),
+      expect: () => [
+        isA<ConditionsState>().having(
+          (s) => s.status,
+          'status',
+          ConditionsStatus.loading,
+        ),
+        isA<ConditionsState>()
+            .having((s) => s.status, 'status', ConditionsStatus.ready)
+            .having((s) => s.conditions, 'conditions', isNotNull)
+            .having((s) => s.isStale, 'isStale', isFalse),
+      ],
+    );
+
+    late FakeConditionsRepository repo;
+    blocTest<ConditionsBloc, ConditionsState>(
+      'a copy younger than an hour is not downloaded again; refresh is',
+      build: () {
+        repo = FakeConditionsRepository(
+          copy: FakeConditionsRepository.sample(
+            fetchedAt: now.subtract(const Duration(minutes: 20)),
+          ),
+        );
+        return build(repo);
+      },
+      act: (bloc) async {
+        bloc.add(const ConditionsRequested());
+        await Future<void>.delayed(Duration.zero);
+        expect(repo.loads, 0);
+        bloc.add(const ConditionsRequested(force: true));
+      },
+      verify: (_) => expect(repo.loads, 1),
+    );
+
+    blocTest<ConditionsBloc, ConditionsState>(
+      'offline: the old copy is shown, marked stale',
+      build: () => build(
+        FakeConditionsRepository(
+          failWith: const WeatherFailure('No internet.', isOffline: true),
+          copy: FakeConditionsRepository.sample(
+            fetchedAt: now.subtract(const Duration(hours: 5)),
+          ),
+        ),
+      ),
+      act: (bloc) => bloc.add(const ConditionsRequested()),
+      expect: () => [
+        isA<ConditionsState>().having(
+          (s) => s.status,
+          'status',
+          ConditionsStatus.loading,
+        ),
+        isA<ConditionsState>()
+            .having((s) => s.status, 'status', ConditionsStatus.ready)
+            .having((s) => s.isStale, 'isStale', isTrue)
+            .having((s) => s.failure, 'failure', isA<WeatherFailure>()),
+      ],
+    );
+
+    blocTest<ConditionsBloc, ConditionsState>(
+      'location denied and nothing on the device: the reason',
+      build: () => build(
+        FakeConditionsRepository(),
+        location: FakeLocationRepository(failWith: LocationProblem.denied),
+      ),
+      act: (bloc) => bloc.add(const ConditionsRequested()),
+      expect: () => [
+        isA<ConditionsState>(),
+        isA<ConditionsState>()
+            .having((s) => s.status, 'status', ConditionsStatus.failure)
+            .having(
+              (s) => s.failure,
+              'failure',
+              isA<LocationFailure>().having(
+                (f) => f.problem,
+                'problem',
+                LocationProblem.denied,
+              ),
+            ),
+      ],
+    );
+  });
+
+  group('TripLocationBloc', () {
+    const saved = TripLocation(latitude: 51.4937, longitude: 23.8512);
+
+    blocTest<TripLocationBloc, TripLocationState>(
+      'finds the device location',
+      build: () => TripLocationBloc(
+        location: FakeLocationRepository(),
+        analytics: analytics,
+      ),
+      act: (bloc) => bloc.add(const TripLocationRequested()),
+      expect: () => [
+        isA<TripLocationState>().having(
+          (s) => s.status,
+          'status',
+          TripLocationStatus.loading,
+        ),
+        isA<TripLocationState>()
+            .having((s) => s.status, 'status', TripLocationStatus.found)
+            .having((s) => s.location, 'location', FakeLocationRepository.here),
+      ],
+    );
+
+    blocTest<TripLocationBloc, TripLocationState>(
+      'denied: the location saved earlier stays',
+      build: () => TripLocationBloc(
+        location: FakeLocationRepository(failWith: LocationProblem.denied),
+        analytics: analytics,
+        initial: saved,
+      ),
+      act: (bloc) => bloc.add(const TripLocationRequested()),
+      expect: () => [
+        isA<TripLocationState>(),
+        isA<TripLocationState>()
+            .having((s) => s.status, 'status', TripLocationStatus.error)
+            .having((s) => s.location, 'location', saved)
+            .having(
+              (s) => s.failure?.problem,
+              'problem',
+              LocationProblem.denied,
+            ),
+      ],
+    );
+
+    blocTest<TripLocationBloc, TripLocationState>(
+      'removed',
+      build: () => TripLocationBloc(
+        location: FakeLocationRepository(),
+        analytics: analytics,
+        initial: saved,
+      ),
+      act: (bloc) => bloc.add(const TripLocationCleared()),
+      expect: () => [
+        isA<TripLocationState>()
+            .having((s) => s.status, 'status', TripLocationStatus.none)
+            .having((s) => s.location, 'location', isNull),
+      ],
+    );
+  });
+
+  group('WeatherBloc', () {
+    const at = TripLocation(latitude: 51.4937, longitude: 23.8512);
+
+    blocTest<WeatherBloc, WeatherState>(
+      'weather for the trip place and time',
+      build: () => WeatherBloc(
+        weather: FakeWeatherRepository(),
+        analytics: analytics,
+        crashes: crashes,
+      ),
+      act: (bloc) => bloc.add(
+        WeatherRequested(location: at, dateTime: DateTime(2026, 9, 1, 7)),
+      ),
+      expect: () => [
+        isA<WeatherLoading>(),
+        isA<WeatherLoaded>().having(
+          (s) => s.weather.windLabel,
+          'wind',
+          'SW 4 m/s',
+        ),
+      ],
+    );
+
+    blocTest<WeatherBloc, WeatherState>(
+      'a service error is reported',
+      build: () => WeatherBloc(
+        weather: FakeWeatherRepository(
+          failWith: const WeatherFailure('No weather data for this date yet.'),
+        ),
+        analytics: analytics,
+        crashes: crashes,
+      ),
+      act: (bloc) => bloc.add(
+        WeatherRequested(location: at, dateTime: DateTime(2026, 9, 1)),
+      ),
+      expect: () => [
+        isA<WeatherLoading>(),
+        isA<WeatherError>().having(
+          (s) => s.message,
+          'message',
+          'No weather data for this date yet.',
+        ),
+      ],
+    );
   });
 }

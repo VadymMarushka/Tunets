@@ -26,9 +26,11 @@ import '../trips/bloc/trips_bloc.dart';
 import '../trips/trip_details_screen.dart';
 import '../trips/trip_form_screen.dart';
 import '../trips/trips_sync_badge.dart';
+import 'conditions_card.dart';
 
-/// S-4. Home (FR-3): greeting, sync status, recent trips and quick access to
-/// adding a trip. Wide windows also show a summary of the current month.
+/// S-4. Home (FR-3): greeting, sync status, fishing conditions where the
+/// user is, recent trips and quick access to adding a trip. Wide windows
+/// also show a summary of the current month.
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
@@ -98,19 +100,29 @@ class HomeScreen extends StatelessWidget {
                   ],
                   const SizedBox(height: AppSpacing.l),
                   if (wide)
-                    Row(
+                    const Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Expanded(child: tripsColumn),
-                        const SizedBox(width: AppSpacing.l),
-                        const SizedBox(
+                        Expanded(child: tripsColumn),
+                        SizedBox(width: AppSpacing.l),
+                        SizedBox(
                           width: AppSizes.summaryPane,
-                          child: _SummaryCard(),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              ConditionsCard(),
+                              SizedBox(height: AppSpacing.m),
+                              _SummaryCard(),
+                            ],
+                          ),
                         ),
                       ],
                     )
-                  else
+                  else ...[
+                    const ConditionsCard(),
+                    const SizedBox(height: AppSpacing.l),
                     tripsColumn,
+                  ],
                 ],
               ),
             ),

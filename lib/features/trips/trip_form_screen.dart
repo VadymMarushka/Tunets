@@ -31,7 +31,11 @@ import '../photos/bloc/photo_upload_bloc.dart';
 import 'bloc/create_trip_bloc.dart';
 import 'bloc/species_bloc.dart';
 import 'bloc/trips_bloc.dart';
+import 'bloc/trip_location_bloc.dart';
 import 'bloc/update_trip_bloc.dart';
+import 'bloc/weather_bloc.dart';
+import 'fill_weather_button.dart';
+import 'trip_location_row.dart';
 
 /// S-6. Create / edit a trip (FR-4, FR-5).
 ///
@@ -41,6 +45,10 @@ import 'bloc/update_trip_bloc.dart';
 /// it in Cloud Firestore; the form closes when that succeeds. Each catch
 /// row (and the trip itself) uploads its photo right away through its own
 /// [PhotoUploadBloc].
+///
+/// A new trip takes the device location at once ([TripLocationBloc]);
+/// "Fill weather" asks [WeatherBloc] (Open-Meteo REST API) for the weather
+/// at that place and time and only writes it into the weather fields.
 class TripFormScreen extends StatelessWidget {
   const TripFormScreen({super.key, this.trip});
 
@@ -73,6 +81,25 @@ class TripFormScreen extends StatelessWidget {
               crashes: context.read(),
             ),
           ),
+        BlocProvider(
+          create: (context) {
+            final bloc = TripLocationBloc(
+              location: context.read(),
+              analytics: context.read(),
+              initial: trip?.location,
+            );
+            // Only a new trip: editing at home would record the home.
+            if (trip == null) bloc.add(const TripLocationRequested());
+            return bloc;
+          },
+        ),
+        BlocProvider(
+          create: (context) => WeatherBloc(
+            weather: context.read(),
+            analytics: context.read(),
+            crashes: context.read(),
+          ),
+        ),
       ],
       child: _TripForm(trip: trip, userId: userId),
     );
@@ -260,6 +287,7 @@ class _TripFormState extends State<_TripForm> {
       ],
       notes: _notes.text.trim(),
       photo: _tripPhoto.state.photo,
+      location: context.read<TripLocationBloc>().state.location,
     );
     final original = widget.trip;
     if (original == null) {
@@ -272,6 +300,33 @@ class _TripFormState extends State<_TripForm> {
   }
 
   void _cancel() => Navigator.of(context).maybePop();
+
+  void _fillWeather() {
+    final location = context.read<TripLocationBloc>().state.location;
+    if (location == null) return;
+    context.read<WeatherBloc>().add(
+      WeatherRequested(location: location, dateTime: _dateTime),
+    );
+  }
+
+  /// Writes the service's values into the fields — nothing else: no
+  /// dialog, the fields stay editable and "Save" stores what they show.
+  void _onWeather(BuildContext context, WeatherState state) {
+    switch (state) {
+      case WeatherLoaded(:final weather):
+        setState(() {
+          _temperature.text = '${weather.temperatureC}';
+          _pressure.text = '${weather.pressureHpa}';
+          _windSpeed.text = '${weather.windSpeed}';
+          _windDirection = weather.windDirection;
+        });
+        showNotice(context, AppStrings.weatherFilled);
+      case WeatherError(:final message):
+        showNotice(context, message, kind: NoticeKind.error);
+      case WeatherInitial() || WeatherLoading():
+        break;
+    }
+  }
 
   /// Stored: close the form. Not stored: say why and keep the input.
   void _onSaveResult({required bool success, String? error}) {
@@ -320,6 +375,7 @@ class _TripFormState extends State<_TripForm> {
               error: state is TripCreateErrorState ? state.message : null,
             ),
           ),
+        BlocListener<WeatherBloc, WeatherState>(listener: _onWeather),
       ],
       child: page,
     );
@@ -356,7 +412,11 @@ class _TripFormState extends State<_TripForm> {
           final twoColumns = constraints.maxWidth >= Breakpoints.twoColumns;
           final main = [
             _section(AppStrings.trip, _tripFields()),
-            _section(AppStrings.weather, _weatherFields()),
+            _section(
+              AppStrings.weather,
+              _weatherFields(),
+              trailing: FillWeatherButton(onPressed: _fillWeather),
+            ),
             _section(AppStrings.tackle, _tackleFields()),
             _section(AppStrings.notes, [
               AppTextField(
@@ -461,6 +521,8 @@ class _TripFormState extends State<_TripForm> {
       suggestions: context.read<TripsBloc>().state.waterBodies,
     ),
     const SizedBox(height: AppSpacing.m),
+    const TripLocationRow(),
+    const SizedBox(height: AppSpacing.m),
     Text(AppStrings.tripPhoto, style: AppTextStyles.label(context)),
     const SizedBox(height: AppSpacing.s),
     _photoSlotView(_tripPhoto, addLabel: AppStrings.addTripPhoto),
@@ -484,6 +546,18 @@ class _TripFormState extends State<_TripForm> {
 
   List<Widget> _weatherFields() {
     return [
+      BlocSelector<TripLocationBloc, TripLocationState, bool>(
+        selector: (state) => state.location == null,
+        builder: (context, noLocation) => noLocation
+            ? Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                child: Text(
+                  AppStrings.fillWeatherNoLocation,
+                  style: AppTextStyles.caption(context),
+                ),
+              )
+            : const SizedBox.shrink(),
+      ),
       _pair(
         AppTextField(
           label: AppStrings.temperatureC,
