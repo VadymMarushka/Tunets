@@ -159,13 +159,16 @@ lib/
   стану успіху. Вийшли без збереження — завантажені тут фото видаляються.
   Види риби — з `SpeciesBloc`, підказки водойм — водойми власних виїздів.
   Порожній рядок улову ігнорується. Windows: Ctrl+S — зберегти.
-  **Місце й погода:** новий виїзд одразу бере координати пристрою (`TripLocationBloc`,
-  [trip_location_row.dart](../lib/features/trips/trip_location_row.dart): Remove / Update /
-  Use current location); редагування саме місце не бере — вдома записався б дім.
+  **Місце й погода:** окремої секції місця у формі немає. Новий виїзд тихо бере
+  координати пристрою (`TripLocationRequested(quiet: true)`: лише якщо геолокацію вже
+  дозволено, без запиту дозволу); редагування саме місце не бере — вдома записався б дім.
+  Якщо координат ще немає, «Fill weather» спершу запитує їх (тут з'являється системний
+  запит дозволу), а щойно місце знайдено — одразу бере погоду; відмова → повідомлення з
+  причиною.
   «Fill weather» ([fill_weather_button.dart](../lib/features/trips/fill_weather_button.dart),
   `WeatherBloc`) бере погоду Open-Meteo для цих координат і часу виїзду і **лише
   вписує значення в поля** — вони лишаються редагованими, без діалогів; зберігається
-  те, що в полях. Кнопка вимкнена без координат або без мережі.
+  те, що в полях. Кнопка вимкнена лише без мережі.
 * **profile_screen** — свій `ProfileBloc` (`ProfileStarted` поєднує акаунт Firebase
   Auth з документом `users/{uid}` у Firestore і стежить за ним). Секції:
   `_PersonalInfoSection` (ім'я, телефон, фото: `showProfilePhotoPicker` →
@@ -293,7 +296,7 @@ lib/
 | [`UpdateTripBloc`](../lib/features/trips/bloc/update_trip_bloc.dart) | у формі редагування | `UpdateTripRequested(original, updated)` → `TripUpdatingState` / `TripUpdateSuccessState` / `TripUpdateErrorState`; після успіху видаляє прибрані фото | форма |
 | [`PhotoUploadBloc`](../lib/features/photos/bloc/photo_upload_bloc.dart) | на кожне фото (форма, профіль) | `PhotoPicked(bytes)`, `PhotoUploadRetried`, `PhotoRemoved` → `PhotoEmpty` / `PhotoProcessing` / `PhotoUploading` / `PhotoUploaded(photo)` / `PhotoUploadFailure(message, canRetry)`; `close(discardDraft: true)` прибирає незбережені фото | `PhotoSlot`, профіль |
 | [`ConditionsBloc`](../lib/features/home/bloc/conditions_bloc.dart) | над застосунком | `ConditionsRequested({force})` (`droppable`): координати → прогноз; копія молодша за годину не завантажується вдруге → `ConditionsState{initial/loading/ready/failure, conditions, isStale, failure}`; без мережі чи місця — копія з пристрою (`isStale`) | картка Fishing conditions |
-| [`TripLocationBloc`](../lib/features/trips/bloc/trip_location_bloc.dart) | у формі виїзду | `TripLocationRequested`, `TripLocationCleared` → `TripLocationState{none/loading/found/error, location, failure}` (при помилці збережене раніше місце лишається) | рядок Location, «Save» |
+| [`TripLocationBloc`](../lib/features/trips/bloc/trip_location_bloc.dart) | у формі виїзду | `TripLocationRequested({quiet})` (`quiet`: без запиту дозволу й без помилки — під час відкриття форми), `TripLocationCleared` → `TripLocationState{none/loading/found/error, location, failure}` (при помилці збережене раніше місце лишається) | «Fill weather», «Save» |
 | [`WeatherBloc`](../lib/features/trips/bloc/weather_bloc.dart) | у формі виїзду | `WeatherRequested(location, dateTime)` (`restartable`) → `WeatherInitial` / `WeatherLoading` / `WeatherLoaded(weather)` / `WeatherError(message)` | «Fill weather», поля погоди |
 | [`AuthFormBloc`](../lib/features/auth/bloc/auth_form_bloc.dart) | у кожному з S-1/S-2/S-3 | `SignInSubmitted`, `RegisterSubmitted`, `PasswordResetRequested` → `AuthFormState{initial/loading/success/failure, message}` | ці екрани |
 | [`ProfileBloc`](../lib/features/profile/bloc/profile_bloc.dart) | у `ProfileScreen` | `ProfileStarted` (акаунт + `users/{uid}` наживо), `ProfileSaved(name, phone)`, `ProfilePhotoChanged(photo?)`, `ProfilePasswordChangeRequested` → `ProfileState{user, action, result}` | секції профілю |

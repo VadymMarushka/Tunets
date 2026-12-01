@@ -335,12 +335,16 @@ class FakeLocationRepository implements LocationRepository {
 
   LocationProblem? failWith;
   var requests = 0;
+
+  /// Requests that could show the permission prompt (`ask: true`).
+  var prompts = 0;
   var openedAppSettings = 0;
   var openedLocationSettings = 0;
 
   @override
-  Future<TripLocation> currentLocation() async {
+  Future<TripLocation> currentLocation({bool ask = true}) async {
     requests++;
+    if (ask) prompts++;
     if (failWith != null) throw LocationFailure(failWith!);
     return here;
   }

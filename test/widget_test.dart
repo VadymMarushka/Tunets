@@ -292,10 +292,7 @@ void main() {
       expect(find.text('Fishing conditions'), findsOneWidget);
       expect(find.text('Good bite'), findsOneWidget);
       // The reason is in a tooltip, not on the card.
-      expect(
-        find.byTooltip('Steady pressure, light wind'),
-        findsOneWidget,
-      );
+      expect(find.byTooltip('Steady pressure, light wind'), findsOneWidget);
       expect(find.text('Today'), findsOneWidget);
       // The month summary is on the phone too, under the recent trips.
       expect(find.text('Summary'), findsOneWidget);
@@ -304,10 +301,11 @@ void main() {
       expect(find.text('No catch'), findsNothing);
       expect(find.byType(TripCard), findsNothing);
 
-      // A new trip takes the device location at once.
+      // A new trip takes the device location quietly: no location
+      // section in the form.
       await tester.tap(find.byType(FloatingActionButton).last);
       await tester.pumpAndSettle();
-      expect(find.text('Location saved (49.84, 24.03)'), findsOneWidget);
+      expect(find.text('Location'), findsNothing);
       await tester.enterText(
         find.widgetWithText(TextField, 'e.g. Lake Svitiaz'),
         'Village pond',
@@ -369,17 +367,30 @@ void main() {
       await tapText(tester, 'Allow location');
       expect(find.text('Today'), findsOneWidget);
 
+      // The form opens without asking for the location.
       location.failWith = LocationProblem.denied;
+      final promptsBefore = location.prompts;
       await tester.tap(find.byType(FloatingActionButton).last);
       await tester.pumpAndSettle();
-      expect(find.text('No location'), findsOneWidget);
-      expect(find.text('Location access was not allowed.'), findsOneWidget);
-      expect(
-        find.text('Save the trip location to fill the weather'),
-        findsOneWidget,
-      );
+      expect(location.prompts, promptsBefore);
+      expect(find.text('Location access was not allowed.'), findsNothing);
+
+      // "Fill weather" asks; refused — it says why, nothing is filled.
       final fill = find.widgetWithText(TextButton, 'Fill weather');
-      expect(tester.widget<TextButton>(fill).onPressed, isNull);
+      await tester.ensureVisible(fill);
+      await tester.tap(fill);
+      await tester.pumpAndSettle();
+      expect(location.prompts, promptsBefore + 1);
+      expect(find.text('Location access was not allowed.'), findsOneWidget);
+      expect(find.widgetWithText(TextField, '998'), findsNothing);
+      await flushNotices(tester);
+
+      // Allowed on the second try: the weather is filled in right away.
+      location.failWith = null;
+      await tester.tap(fill);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextField, '998'), findsOneWidget);
+      await flushNotices(tester);
     });
 
     testWidgets('trips that fail to load show Retry', (tester) async {

@@ -149,13 +149,6 @@ abstract final class AppStrings {
   static const savingTrip = 'Saving…';
 
   // Trip location (device GPS) and weather from Open-Meteo (LR6, task 9)
-  static const location = 'Location';
-  static String locationSaved(String coordinates) =>
-      'Location saved ($coordinates)';
-  static const gettingLocation = 'Getting location…';
-  static const noLocation = 'No location';
-  static const useCurrentLocation = 'Use current location';
-  static const update = 'Update';
   static const openOnMap = 'Open on map';
   static const couldNotOpenMap = "Couldn't open the map";
   static const fillWeather = 'Fill weather';
@@ -165,8 +158,6 @@ abstract final class AppStrings {
   static const fillWeatherOffline =
       'Available online. Enter the weather by hand, or fill it in later '
       'at home: past days are in the weather archive too.';
-  static const fillWeatherNoLocation =
-      'Save the trip location to fill the weather';
   static const weatherFilled = 'Weather filled in — you can edit it';
 
   // Location problems (trip form and the Home conditions card)

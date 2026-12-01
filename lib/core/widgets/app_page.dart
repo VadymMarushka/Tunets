@@ -116,12 +116,14 @@ class AppPage extends StatelessWidget {
       ),
       floatingActionButton: fab == null
           ? null
-          : FloatingActionButton.extended(
+          // A round icon-only FAB (the label is its tooltip): the extended
+          // one covered the content at the bottom of the page.
+          : FloatingActionButton(
               // Each section has its own FAB; no hero animation between them.
               heroTag: null,
+              tooltip: fab.label,
               onPressed: fab.onPressed,
-              icon: Icon(fab.icon),
-              label: Text(fab.label),
+              child: Icon(fab.icon),
             ),
       bottomNavigationBar: materialBottomBar,
     );

@@ -795,6 +795,26 @@ void main() {
       ],
     );
 
+    late FakeLocationRepository quietRepo;
+    blocTest<TripLocationBloc, TripLocationState>(
+      'quiet (form opening): no prompt, and a refusal reports nothing',
+      build: () {
+        quietRepo = FakeLocationRepository(failWith: LocationProblem.denied);
+        return TripLocationBloc(location: quietRepo, analytics: analytics);
+      },
+      act: (bloc) => bloc.add(const TripLocationRequested(quiet: true)),
+      expect: () => [
+        isA<TripLocationState>(),
+        isA<TripLocationState>()
+            .having((s) => s.status, 'status', TripLocationStatus.none)
+            .having((s) => s.failure, 'failure', isNull),
+      ],
+      verify: (_) {
+        expect(quietRepo.requests, 1);
+        expect(quietRepo.prompts, 0);
+      },
+    );
+
     blocTest<TripLocationBloc, TripLocationState>(
       'removed',
       build: () => TripLocationBloc(

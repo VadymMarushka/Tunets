@@ -7,10 +7,12 @@ import '../../../data/repositories/location_repository.dart';
 
 /// Where the trip in the form took place.
 ///
-/// A new trip asks for the device location as soon as the form opens
-/// (GPS works without network, so at the water too). Editing an existing
-/// trip never does it by itself — at home that would record the home
-/// address — only through "Use current location".
+/// A new trip takes the device location quietly as soon as the form opens
+/// ([TripLocationRequested.quiet]: only when location is already allowed,
+/// no prompt; GPS works without network, so at the water too). Editing an
+/// existing trip never does it by itself — at home that would record the
+/// home address. "Fill weather" asks for it (with the permission prompt)
+/// when the trip has no location yet.
 class TripLocationBloc extends Bloc<TripLocationEvent, TripLocationState> {
   TripLocationBloc({
     required this._location,
@@ -42,16 +44,20 @@ class TripLocationBloc extends Bloc<TripLocationEvent, TripLocationState> {
       ),
     );
     try {
-      final at = await _location.currentLocation();
+      final at = await _location.currentLocation(ask: !event.quiet);
       _analytics.logEvent(AnalyticsEvents.tripLocationSaved);
       emit(TripLocationState(status: TripLocationStatus.found, location: at));
     } on LocationFailure catch (e) {
-      // A location saved earlier stays.
+      // A location saved earlier stays; a quiet attempt reports nothing.
       emit(
         TripLocationState(
-          status: TripLocationStatus.error,
+          status: event.quiet
+              ? (state.location == null
+                    ? TripLocationStatus.none
+                    : TripLocationStatus.found)
+              : TripLocationStatus.error,
           location: state.location,
-          failure: e,
+          failure: event.quiet ? null : e,
         ),
       );
     }
@@ -68,7 +74,11 @@ sealed class TripLocationEvent {
 
 /// Take the device's current location.
 final class TripLocationRequested extends TripLocationEvent {
-  const TripLocationRequested();
+  const TripLocationRequested({this.quiet = false});
+
+  /// Don't show the permission prompt, and don't report a failure (the
+  /// form opening). Not quiet: "Fill weather" asked for it.
+  final bool quiet;
 }
 
 /// Remove the location from the trip.

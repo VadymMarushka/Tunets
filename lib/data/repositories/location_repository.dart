@@ -35,7 +35,11 @@ class LocationFailure implements Exception {
 abstract interface class LocationRepository {
   /// Checks that location is on, asks for the permission if needed, then
   /// gets the position. Throws [LocationFailure].
-  Future<TripLocation> currentLocation();
+  ///
+  /// [ask] false: never shows the permission prompt — fails with
+  /// [LocationProblem.denied] instead (a new trip takes the location
+  /// quietly when it's already allowed; "Fill weather" asks).
+  Future<TripLocation> currentLocation({bool ask = true});
 
   /// Opens the app's settings page (permission blocked for good).
   Future<void> openAppSettings();
@@ -54,12 +58,12 @@ class GeolocatorLocationRepository implements LocationRepository {
   final Duration timeLimit;
 
   @override
-  Future<TripLocation> currentLocation() async {
+  Future<TripLocation> currentLocation({bool ask = true}) async {
     if (!await Geolocator.isLocationServiceEnabled()) {
       throw const LocationFailure(LocationProblem.serviceDisabled);
     }
     var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
+    if (permission == LocationPermission.denied && ask) {
       permission = await Geolocator.requestPermission();
     }
     switch (permission) {
