@@ -10,7 +10,6 @@ import '../../app/app_shell.dart';
 import '../../app/bloc/auth_bloc.dart';
 import '../../core/platform/platform_style.dart';
 import '../../core/strings/app_strings.dart';
-import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_icons.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_styles.dart';
@@ -228,8 +227,8 @@ class _RecentTrips extends StatelessWidget {
   }
 }
 
-/// One trip on Home, compact: thumbnail; water body, date, catch and the
-/// weather in four short lines.
+/// One trip on Home, compact: thumbnail; water body, date and the weather
+/// in three short lines (the catch is in the details: it doesn't fit).
 class _RecentTripTile extends StatelessWidget {
   const _RecentTripTile({required this.trip, required this.onTap});
 
@@ -239,28 +238,13 @@ class _RecentTripTile extends StatelessWidget {
   final Trip trip;
   final VoidCallback onTap;
 
-  /// `Carp 1.5 kg`, `Pike × 2 · 3.1 kg`, `6 fish · 2.4 kg`, `No catch`.
-  static String catchLine(Trip trip) {
-    if (!trip.hasCatch) return AppStrings.noCatch;
-    final kg = Formatters.kg(trip.totalKg);
-    if (trip.catches.length == 1) {
-      final c = trip.catches.single;
-      return c.count == 1
-          ? '${c.species} $kg'
-          : '${c.species} × ${c.count} · $kg';
-    }
-    return '${AppStrings.fishCount(trip.fishCount)} · $kg';
-  }
-
   @override
   Widget build(BuildContext context) {
-    final palette = AppPalette.of(context);
     final weather = trip.weather;
     return AppCard(
       onTap: onTap,
       padding: const EdgeInsets.all(AppSpacing.sm),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           FishThumbnail(size: 56, photoUrl: trip.coverPhoto?.url),
           const SizedBox(width: AppSpacing.sm),
@@ -279,21 +263,6 @@ class _RecentTripTile extends StatelessWidget {
                   style: AppTextStyles.caption(context),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Row(
-                  children: [
-                    FishIcon(size: 14, color: palette.primary),
-                    const SizedBox(width: AppSpacing.xs),
-                    Expanded(
-                      child: Text(
-                        catchLine(trip),
-                        style: AppTextStyles.body(context),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
                 ),
                 Text(
                   '${weather.temperatureLabel} · ${weather.pressureLabel} · '
