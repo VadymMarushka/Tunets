@@ -84,7 +84,11 @@ class HomeScreen extends StatelessWidget {
 
           return SingleChildScrollView(
             padding: pagePadding(bottom: isFluent ? AppSpacing.l : 96),
+            // Windows: the full width, so the right column lines up with the
+            // header buttons even when the pane is collapsed (trips are
+            // tiles, so nothing stretches).
             child: ContentConstraint(
+              maxWidth: isFluent ? double.infinity : 1200,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -177,23 +181,35 @@ class _RecentTrips extends StatelessWidget {
                 ),
               );
             }
-            // One card, a row per trip (a list group, not big tiles).
+            // Small tiles: one per line on a phone, a grid of up to 3 on
+            // wide windows, so a trip never stretches across the screen.
             final trips = state.trips.take(count).toList();
-            return AppCard(
-              padding: EdgeInsets.zero,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final (i, trip) in trips.indexed) ...[
-                    if (i > 0) const AppDivider(spacing: 1),
-                    _RecentTripRow(
-                      trip: trip,
-                      onTap: () =>
-                          context.pushPage(TripDetailsScreen(tripId: trip.id)),
-                    ),
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                const gap = AppSpacing.sm;
+                final width = constraints.maxWidth;
+                final columns =
+                    ((width + gap) / (_RecentTripTile.minWidth + gap))
+                        .floor()
+                        .clamp(1, count);
+                final tileWidth = (width - gap * (columns - 1)) / columns;
+                return Wrap(
+                  spacing: gap,
+                  runSpacing: gap,
+                  children: [
+                    for (final trip in trips)
+                      SizedBox(
+                        width: tileWidth,
+                        child: _RecentTripTile(
+                          trip: trip,
+                          onTap: () => context.pushPage(
+                            TripDetailsScreen(tripId: trip.id),
+                          ),
+                        ),
+                      ),
                   ],
-                ],
-              ),
+                );
+              },
             );
           },
         ),
@@ -202,10 +218,13 @@ class _RecentTrips extends StatelessWidget {
   }
 }
 
-/// One trip on Home, compact: thumbnail, water body over the date, the
-/// catch over the weather on the right.
-class _RecentTripRow extends StatelessWidget {
-  const _RecentTripRow({required this.trip, required this.onTap});
+/// One trip on Home, compact: thumbnail; water body, date, catch and the
+/// weather in four short lines.
+class _RecentTripTile extends StatelessWidget {
+  const _RecentTripTile({required this.trip, required this.onTap});
+
+  /// Narrowest tile on wide windows (fits three in the trips column).
+  static const minWidth = 300.0;
 
   final Trip trip;
   final VoidCallback onTap;
@@ -227,65 +246,56 @@ class _RecentTripRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
     final weather = trip.weather;
-    return Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        onTap: onTap,
-        hoverColor: palette.subtleHover,
-        // Windows: hover only, no Material ripple.
-        splashFactory: PlatformStyle.isFluent ? NoSplash.splashFactory : null,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.m,
-            vertical: AppSpacing.sm,
-          ),
-          child: Row(
-            children: [
-              FishThumbnail(size: 40, photoUrl: trip.coverPhoto?.url),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    return AppCard(
+      onTap: onTap,
+      padding: const EdgeInsets.all(AppSpacing.sm),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          FishThumbnail(size: 56, photoUrl: trip.coverPhoto?.url),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  trip.waterBody,
+                  style: AppTextStyles.bodyStrong(context),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  Formatters.tripDateTime(trip.dateTime),
+                  style: AppTextStyles.caption(context),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Row(
                   children: [
-                    Text(
-                      trip.waterBody,
-                      style: AppTextStyles.bodyStrong(context),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Text(
-                      Formatters.tripDateTime(trip.dateTime),
-                      style: AppTextStyles.caption(context),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    FishIcon(size: 14, color: palette.primary),
+                    const SizedBox(width: AppSpacing.xs),
+                    Expanded(
+                      child: Text(
+                        catchLine(trip),
+                        style: AppTextStyles.body(context),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Flexible(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      catchLine(trip),
-                      style: AppTextStyles.body(context),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Text(
-                      '${weather.temperatureLabel} · ${weather.pressureLabel}',
-                      style: AppTextStyles.caption(context),
-                      maxLines: 1,
-                    ),
-                  ],
+                Text(
+                  '${weather.temperatureLabel} · ${weather.pressureLabel} · '
+                  '${weather.windLabel}',
+                  style: AppTextStyles.caption(context),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-              ),
-              const SizedBox(width: AppSpacing.s),
-              Icon(Icons.chevron_right, size: 18, color: palette.secondaryText),
-            ],
+              ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

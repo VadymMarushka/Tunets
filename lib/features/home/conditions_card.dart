@@ -142,45 +142,37 @@ class _Conditions extends StatelessWidget {
   Widget build(BuildContext context) {
     final current = conditions.current;
     final palette = AppPalette.of(context);
-    final secondary = AppTextStyles.secondary(context);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Now: sky, temperature, pressure with its trend, wind.
+        // Now: three small tiles — temperature, pressure (with its
+        // trend), wind.
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Tooltip(
-              message: skyLabel(current.sky),
-              child: Icon(
-                skyIcon(current.sky),
-                size: 24,
-                color: palette.primary,
+            Expanded(
+              child: _Reading(
+                icon: skyIcon(current.sky),
+                value: '${current.temperatureC.round()}°C',
+                label: skyLabel(current.sky),
               ),
             ),
             const SizedBox(width: AppSpacing.s),
-            Text(
-              '${current.temperatureC.round()}°C',
-              style: AppTextStyles.subtitle(context),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            _Pressure(
-              hpa: current.pressureHpa,
-              trend: conditions.pressureTrend,
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Flexible(
-              child: Text(
-                '${HourlyWeather.compassPoint(current.windDirectionDeg)} '
-                '${current.windSpeed.round()} m/s',
-                style: secondary,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+            Expanded(child: _pressure(context)),
+            const SizedBox(width: AppSpacing.s),
+            Expanded(
+              child: _Reading(
+                icon: AppIcons.wind,
+                value: '${current.windSpeed.round()} m/s',
+                label:
+                    '${AppStrings.wind} '
+                    '${HourlyWeather.compassPoint(current.windDirectionDeg)}',
               ),
             ),
           ],
         ),
-        const SizedBox(height: AppSpacing.xs),
+        const SizedBox(height: AppSpacing.sm),
         // The bite hint, and how fresh all this is.
         Row(
           crossAxisAlignment: CrossAxisAlignment.center,
@@ -198,7 +190,7 @@ class _Conditions extends StatelessWidget {
             ),
           ],
         ),
-        const AppDivider(spacing: AppSpacing.m),
+        const AppDivider(spacing: AppSpacing.l),
         // The next days.
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -212,24 +204,18 @@ class _Conditions extends StatelessWidget {
       ],
     );
   }
-}
 
-/// "995 hPa ↘" — the change over the last 3 and next 6 hours in a tooltip.
-class _Pressure extends StatelessWidget {
-  const _Pressure({required this.hpa, required this.trend});
-
-  final double hpa;
-  final PressureTrend trend;
-
-  @override
-  Widget build(BuildContext context) {
+  /// "995 hPa" with a trend arrow; the change over the last 3 and next
+  /// 6 hours in a tooltip.
+  Widget _pressure(BuildContext context) {
+    final trend = conditions.pressureTrend;
     final last3h = trend.last3h;
     final changes = [
       if (last3h != null) AppStrings.pressureLast3h(Formatters.signed(last3h)),
       if (trend.next6h case final next?)
         AppStrings.pressureNext6h(Formatters.signed(next)),
     ];
-    final (icon, label) = switch (last3h) {
+    final (arrow, label) = switch (last3h) {
       null => (null, AppStrings.pressure),
       > 1 => (AppIcons.trendUp, AppStrings.pressureRising),
       < -1 => (AppIcons.trendDown, AppStrings.pressureFalling),
@@ -237,14 +223,66 @@ class _Pressure extends StatelessWidget {
     };
     return Tooltip(
       message: [label, ...changes].join('\n'),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+      child: _Reading(
+        icon: AppIcons.pressure,
+        value: '${conditions.current.pressureHpa.round()} hPa',
+        label: AppStrings.pressure,
+        arrow: arrow,
+      ),
+    );
+  }
+}
+
+/// A small tile: icon, value, caption (like the weather tiles of a trip).
+class _Reading extends StatelessWidget {
+  const _Reading({
+    required this.icon,
+    required this.value,
+    required this.label,
+    this.arrow,
+  });
+
+  final IconData icon;
+  final String value;
+  final String label;
+
+  /// Trend arrow after the value (pressure).
+  final IconData? arrow;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.s),
+      decoration: BoxDecoration(
+        color: palette.surface2,
+        borderRadius: BorderRadius.circular(AppRadius.small),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('${hpa.round()} hPa', style: AppTextStyles.secondary(context)),
-          if (icon != null) ...[
-            const SizedBox(width: 2),
-            Icon(icon, size: 14, color: AppPalette.of(context).secondaryText),
-          ],
+          Icon(icon, size: 18, color: palette.primary),
+          const SizedBox(height: AppSpacing.xs),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(value, style: AppTextStyles.bodyStrong(context)),
+                if (arrow != null) ...[
+                  const SizedBox(width: 2),
+                  Icon(arrow, size: 14, color: palette.secondaryText),
+                ],
+              ],
+            ),
+          ),
+          Text(
+            label,
+            style: AppTextStyles.caption(context),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ],
       ),
     );
