@@ -158,7 +158,7 @@ abstract final class AppStrings {
   static const fillWeatherOffline =
       'Available online. Enter the weather by hand, or fill it in later '
       'at home: past days are in the weather archive too.';
-  static const weatherFilled = 'Weather filled in — you can edit it';
+  static const weatherFilled = 'Weather filled in';
 
   // Location problems (trip form and the Home conditions card)
   static const locationOff = 'Location is turned off on this device.';

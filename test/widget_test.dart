@@ -318,7 +318,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(weather.requests.single.$1, FakeLocationRepository.here);
       expect(find.widgetWithText(TextField, '998'), findsOneWidget);
-      expect(find.text('Weather filled in — you can edit it'), findsOneWidget);
+      expect(find.text('Weather filled in'), findsOneWidget);
       await flushNotices(tester);
 
       // …which stay editable: the user's value is what gets saved.
