@@ -325,6 +325,7 @@ abstract final class AppStrings {
   static const diagnostics = 'Diagnostics';
   static const diagnosticsHint =
       'Send test reports to the crash reporting service.';
+  static String environment(String name) => 'Environment: $name';
   static const sendTestError = 'Send test error';
   static const testErrorSent = 'Test error sent';
   static const testCrash = 'Crash the app';

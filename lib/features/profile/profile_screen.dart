@@ -9,6 +9,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../app/app_routes.dart';
 import '../../app/bloc/auth_bloc.dart';
 import '../../app/bloc/theme_bloc.dart';
+import '../../core/config/app_config.dart';
 import '../../core/platform/platform_style.dart';
 import '../../core/services/crash_reporter.dart';
 import '../../core/strings/app_strings.dart';
@@ -111,6 +112,8 @@ class _ProfileView extends StatelessWidget {
         const personal = _PersonalInfoSection();
         const password = _ChangePasswordSection();
         const appearance = _AppearanceSection();
+        // Test crash buttons: development builds only (SHOW_DIAGNOSTICS, LR7).
+        final showDiagnostics = context.read<AppConfig>().showDiagnostics;
         const diagnostics = _DiagnosticsSection();
         // Android: sections are split by dividers (mockup); Windows: cards
         // with a gap.
@@ -122,10 +125,10 @@ class _ProfileView extends StatelessWidget {
           padding: pagePadding(),
           child: ContentConstraint(
             child: twoColumns
-                ? const Column(
+                ? Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Row(
+                      const Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(child: personal),
@@ -142,8 +145,10 @@ class _ProfileView extends StatelessWidget {
                           ),
                         ],
                       ),
-                      SizedBox(height: AppSpacing.l),
-                      diagnostics,
+                      if (showDiagnostics) ...[
+                        const SizedBox(height: AppSpacing.l),
+                        diagnostics,
+                      ],
                     ],
                   )
                 : Column(
@@ -154,8 +159,7 @@ class _ProfileView extends StatelessWidget {
                       password,
                       gap,
                       appearance,
-                      gap,
-                      diagnostics,
+                      if (showDiagnostics) ...[gap, diagnostics],
                       if (!PlatformStyle.isFluent) ...[
                         // Android (Material 3) only
                         gap,
@@ -686,6 +690,12 @@ class _DiagnosticsSection extends StatelessWidget {
     return _Section(
       title: AppStrings.diagnostics,
       children: [
+        // Development or production build (LR7).
+        Text(
+          AppStrings.environment(context.read<AppConfig>().env.label),
+          style: AppTextStyles.body(context),
+        ),
+        const SizedBox(height: AppSpacing.s),
         Text(
           AppStrings.diagnosticsHint,
           style: AppTextStyles.secondary(context),

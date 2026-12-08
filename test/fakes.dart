@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:fishing_diary/core/config/app_config.dart';
 import 'package:fishing_diary/app/app_providers.dart';
 import 'package:fishing_diary/app/tunets_app.dart';
 import 'package:fishing_diary/core/services/analytics_service.dart';
@@ -430,6 +431,7 @@ Widget testApp({
   LocationRepository? location,
   WeatherRepository? weather,
   ConditionsRepository? conditions,
+  AppConfig config = AppConfig.prod,
 }) {
   final storage = photos ?? FakePhotoStorage();
   return AppProviders(
@@ -446,6 +448,7 @@ Widget testApp({
     settings: SettingsRepository(testPrefs),
     analytics: const NoopAnalyticsService(),
     crashes: const NoopCrashReporter(),
+    config: config,
     child: const TunetsApp(),
   );
 }

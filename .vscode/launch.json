@@ -1,0 +1,33 @@
+{
+  // Run configurations for the two environments (LR7).
+  // env.json holds the service keys and stays local (see env.example.json).
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Tunets dev (Windows)",
+      "request": "launch",
+      "type": "dart",
+      "deviceId": "windows",
+      "args": ["--dart-define-from-file=env/dev.json", "--dart-define-from-file=env.json"]
+    },
+    {
+      "name": "Tunets prod (Windows)",
+      "request": "launch",
+      "type": "dart",
+      "deviceId": "windows",
+      "args": ["--dart-define-from-file=env/prod.json", "--dart-define-from-file=env.json"]
+    },
+    {
+      "name": "Tunets dev (Android)",
+      "request": "launch",
+      "type": "dart",
+      "args": ["--flavor", "dev", "--dart-define-from-file=env/dev.json", "--dart-define-from-file=env.json"]
+    },
+    {
+      "name": "Tunets prod (Android)",
+      "request": "launch",
+      "type": "dart",
+      "args": ["--flavor", "prod", "--dart-define-from-file=env/prod.json", "--dart-define-from-file=env.json"]
+    }
+  ]
+}

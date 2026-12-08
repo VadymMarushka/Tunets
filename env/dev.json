@@ -1,0 +1,7 @@
+{
+  "APP_ENV": "dev",
+  "APP_NAME": "Tunets Dev",
+  "ENABLE_LOGGING": "true",
+  "ENABLE_ANALYTICS": "false",
+  "SHOW_DIAGNOSTICS": "true"
+}

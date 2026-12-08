@@ -1,0 +1,219 @@
+# CI/CD for Tunets (LR7). Setup guide: docs/LR7-SETUP.md.
+#
+#   push to main            → checks → dev builds: APK to Firebase App
+#                             Distribution, Windows app as an artifact
+#   tag v1.2.3              → checks → prod builds, the same deliveries,
+#                             plus a GitHub Release with both files
+#   pull request to main    → checks only
+#   Actions → Run workflow  → checks → builds of the chosen environment
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Configuration to build
+        type: choice
+        options: [dev, prod]
+        default: dev
+
+# A newer push to the same branch cancels the run still in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Same Flutter as on the developer's PC: the same code gives the same build.
+  FLUTTER_VERSION: 3.47.9
+  # dev / prod: tag → prod, manual run → the chosen one, otherwise dev.
+  APP_ENV: ${{ startsWith(github.ref, 'refs/tags/v') && 'prod' || inputs.environment || 'dev' }}
+
+jobs:
+  # ---------------------------------------------------------------- CI ----
+  check:
+    name: Analyze and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  # ----------------------------------------------------- Android (CD) ----
+  android:
+    name: Android APK
+    needs: check
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - run: flutter pub get
+
+      # Service keys (Sentry, Aptabase, Supabase) live in a GitHub Secret,
+      # never in the repository. Without the secret the app still builds,
+      # just without those services.
+      - name: Write env.json from secrets
+        env:
+          ENV_JSON: ${{ secrets.ENV_JSON }}
+        run: |
+          if [ -n "$ENV_JSON" ]; then printf '%s' "$ENV_JSON" > env.json
+          else echo '{}' > env.json; echo "::warning::ENV_JSON secret is not set"; fi
+
+      # The same release key for every build, so testers can update over
+      # the previous version. Without the secrets: the debug key.
+      - name: Release signing key from secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::No release key in secrets, signing with the debug key"
+            exit 0
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/upload-keystore.jks
+          {
+            echo "storeFile=upload-keystore.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > android/key.properties
+
+      - name: Build APK (flavor ${{ env.APP_ENV }})
+        run: >
+          flutter build apk --release
+          --flavor "$APP_ENV"
+          --dart-define-from-file="env/$APP_ENV.json"
+          --dart-define-from-file=env.json
+          --build-number=${{ github.run_number }}
+
+      - name: Rename APK
+        run: |
+          APK_NAME="tunets-$APP_ENV-${{ github.run_number }}.apk"
+          mv "build/app/outputs/flutter-apk/app-$APP_ENV-release.apk" "$APK_NAME"
+          echo "APK_NAME=$APK_NAME" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tunets-android-${{ env.APP_ENV }}
+          path: ${{ env.APK_NAME }}
+
+      # Continuous Delivery: testers get an e-mail with the new version.
+      - name: Upload to Firebase App Distribution
+        env:
+          SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          FIREBASE_APP_ID: ${{ env.APP_ENV == 'prod' && vars.FIREBASE_APP_ID_PROD || vars.FIREBASE_APP_ID_DEV }}
+          TESTER_GROUPS: ${{ vars.TESTER_GROUPS || 'testers' }}
+        run: |
+          if [ -z "$SERVICE_ACCOUNT" ] || [ -z "$FIREBASE_APP_ID" ]; then
+            echo "::warning::App Distribution is not set up (FIREBASE_SERVICE_ACCOUNT secret / FIREBASE_APP_ID_* variable), skipped"
+            exit 0
+          fi
+          printf '%s' "$SERVICE_ACCOUNT" > "$RUNNER_TEMP/service-account.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/service-account.json"
+          NOTES="$APP_ENV build #${{ github.run_number }} ($(git rev-parse --short HEAD)): $(git log -1 --pretty=%s)"
+          npx --yes firebase-tools@latest appdistribution:distribute "$APK_NAME" \
+            --app "$FIREBASE_APP_ID" \
+            --groups "$TESTER_GROUPS" \
+            --release-notes "$NOTES"
+          rm "$RUNNER_TEMP/service-account.json"
+
+  # ----------------------------------------------------- Windows (CD) ----
+  windows:
+    name: Windows app
+    needs: check
+    if: github.event_name != 'pull_request'
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - run: flutter pub get
+
+      - name: Write env.json from secrets
+        env:
+          ENV_JSON: ${{ secrets.ENV_JSON }}
+        run: |
+          if [ -n "$ENV_JSON" ]; then printf '%s' "$ENV_JSON" > env.json
+          else echo '{}' > env.json; echo "::warning::ENV_JSON secret is not set"; fi
+
+      - name: Build Windows app (${{ env.APP_ENV }})
+        run: >
+          flutter build windows --release
+          --flavor "$APP_ENV"
+          --dart-define-from-file="env/$APP_ENV.json"
+          --dart-define-from-file=env.json
+          --build-number=${{ github.run_number }}
+
+      # Ship the MSVC runtime next to the exe so it runs on PCs without vc_redist.
+      - name: Bundle MSVC runtime DLLs
+        shell: pwsh
+        run: |
+          foreach ($dll in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+            Copy-Item "$env:WINDIR\System32\$dll" "build/windows/x64/$env:APP_ENV/runner/Release/"
+          }
+
+      # Download from the run page → Artifacts.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tunets-windows-${{ env.APP_ENV }}
+          path: build/windows/x64/${{ env.APP_ENV }}/runner/Release/
+
+  # ------------------------------------------- GitHub Release (tags) ----
+  release:
+    name: GitHub Release
+    needs: [android, windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Pack the Windows app
+        run: |
+          cd artifacts/tunets-windows-prod
+          zip -r "$GITHUB_WORKSPACE/Tunets-windows-${GITHUB_REF_NAME}.zip" .
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            Tunets-windows-${{ github.ref_name }}.zip
+            artifacts/tunets-android-prod/*.apk
+          generate_release_notes: true

@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // START: FlutterFire Configuration
@@ -7,6 +9,15 @@ plugins {
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// Release signing key (LR7). Locally: android/key.properties (not in git,
+// see docs/LR7-SETUP.md); in CI the workflow writes it from GitHub Secrets.
+// Without the file, release builds are signed with the debug key.
+val keystoreProperties = Properties().apply {
+    val file = rootProject.file("key.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+val hasReleaseKey = keystoreProperties.getProperty("storeFile") != null
 
 android {
     namespace = "ua.lpnu.tunets"
@@ -19,26 +30,53 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "ua.lpnu.tunets"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
         // Android 10+ (LR2 spec); sentry_flutter needs at least 26.
         minSdk = 29
         targetSdk = flutter.targetSdkVersion
-        // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
-        // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
-        // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
-        // flag during build.
+        // From pubspec.yaml (version: 1.0.0+1).
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
 
+    // Two configurations of the same app (LR7, task 1):
+    //   flutter run --flavor dev  --dart-define-from-file=env/dev.json  ...
+    //   flutter run --flavor prod --dart-define-from-file=env/prod.json ...
+    // dev has its own application ID, name and icon, so both can be
+    // installed on one phone. Both use the same Firebase project
+    // (google-services.json has an entry for each application ID).
+    buildFeatures {
+        // resValue (app_name per flavor) is off by default since AGP 9.
+        resValues = true
+    }
+    flavorDimensions += "environment"
+    productFlavors {
+        create("dev") {
+            dimension = "environment"
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+            resValue("string", "app_name", "Tunets Dev")
+        }
+        create("prod") {
+            dimension = "environment"
+            resValue("string", "app_name", "Tunets")
+        }
+    }
+
+    signingConfigs {
+        if (hasReleaseKey) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (hasReleaseKey) "release" else "debug")
         }
     }
 }

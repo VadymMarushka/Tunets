@@ -1,0 +1,14 @@
+# Launcher icon of the dev flavor (LR7): orange instead of teal.
+# Regenerate: dart run tool/make_dev_icon.dart
+#             dart run flutter_launcher_icons -f flutter_launcher_icons-dev.yaml
+# (the prod flavor uses the default icon in android/app/src/main/res,
+#  generated from the pubspec.yaml section)
+flutter_launcher_icons:
+  image_path: "assets/icon/dev/app_icon.png"
+  android: true
+  min_sdk_android: 21
+  adaptive_icon_background: "assets/icon/dev/adaptive_background.png"
+  adaptive_icon_foreground: "assets/icon/dev/adaptive_foreground.png"
+  ios: false
+  windows:
+    generate: false

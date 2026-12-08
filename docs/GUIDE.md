@@ -467,7 +467,7 @@ context.read<CrashReporter>().recordError(error, stack, reason: 'sign_in');
   `password_changed`, `sign_out`, `trip_created`, `trip_updated`,
   `trip_location_saved`, `weather_filled`, `conditions_loaded`). Email, паролі й
   координати в події не передаються.
-* **Перевірка звітів:** Profile → Diagnostics → «Send test error» (нефатальна) або
+* **Перевірка звітів** (лише в dev-збірці, ЛР7): Profile → Diagnostics → «Send test error» (нефатальна) або
   «Crash the app» (збій). Crashlytics надсилає звіт про збій **під час наступного
   запуску**, тож застосунок треба відкрити ще раз.
 * **API-ключі у `firebase_options.dart`** — публічні клієнтські ключі Firebase, їх
@@ -519,12 +519,22 @@ Aptabase і Supabase. Для Windows-збірки з плагінами потр
 * Після зміни [firestore.rules](../firestore.rules) (поле `location`) їх треба знову
   опублікувати в Firebase Console, інакше сервер відхилить виїзд з координатами.
 
+Кожна команда отримує **два** файли: середовище (`env/dev.json` або `env/prod.json`,
+див. розділ 12) і ключі (`env.json`). На Android ще й `--flavor`.
+
 ```bash
-flutter run -d windows --dart-define-from-file=env.json      # Windows
-flutter build apk --release --dart-define-from-file=env.json # APK для телефона
-flutter analyze                                              # перевірка коду
-flutter test                                                 # тести (Firebase не потрібен)
+# Windows
+flutter run -d windows --dart-define-from-file=env/dev.json  --dart-define-from-file=env.json
+flutter run -d windows --dart-define-from-file=env/prod.json --dart-define-from-file=env.json
+# Android
+flutter run --flavor dev --dart-define-from-file=env/dev.json --dart-define-from-file=env.json
+flutter build apk --release --flavor prod --dart-define-from-file=env/prod.json --dart-define-from-file=env.json
+# Перевірки (те саме робить CI)
+flutter analyze
+flutter test                       # тести (Firebase не потрібен)
 ```
+
+У VS Code ті самі варіанти є в Run and Debug ([.vscode/launch.json](../.vscode/launch.json)).
 
 **Телефон через Wi-Fi** (USB-налагодження на цьому ПК не працює — Windows ставить
 на телефон MTP-драйвер):
@@ -538,7 +548,7 @@ flutter test                                                 # тести (Fireb
    (Якщо перемкнутися в інший застосунок, вікно закривається і пара не створюється.)
 3. Підключитися: `adb mdns services` покаже актуальний порт, далі
    `adb connect <IP:порт>`. Порт змінюється після кожного перемикання.
-4. Встановити: `adb install -r build/app/outputs/flutter-apk/app-release.apk`
+4. Встановити: `adb install -r build/app/outputs/flutter-apk/app-prod-release.apk`
    (або `flutter run -d <IP:порт>` з hot reload).
 
 Режим налагодження Firebase Analytics (події одразу в DebugView):
@@ -553,3 +563,69 @@ flutter test                                                 # тести (Fireb
 `flutter test` паралельно зі збіркою — тести перегенеровують
 `windows/flutter/ephemeral`, і збірка падає з «Cannot open source file …
 cpp_client_wrapper» (просто запустити збірку ще раз).
+
+---
+
+## 12. Середовища dev / prod і CI/CD (ЛР7)
+
+Покрокове налаштування Firebase і GitHub — у [LR7-SETUP.md](LR7-SETUP.md).
+
+### Середовища
+
+Один код, дві конфігурації. Обирається командою запуску, код не редагується.
+
+| | dev | prod |
+|---|---|---|
+| Файл (обидві платформи) | [env/dev.json](../env/dev.json) | [env/prod.json](../env/prod.json) |
+| Android flavor | `dev`: `ua.lpnu.tunets.dev`, «Tunets Dev», помаранчева іконка, `1.0.0-dev` | `prod`: `ua.lpnu.tunets`, «Tunets» |
+| Стрічка «DEV» | є | немає |
+| Логи BLoC у консолі | так | ні |
+| Аналітика | вимкнена | увімкнена |
+| Profile → Diagnostics (тестова помилка, «Crash the app») | є | немає |
+
+* **Dart:** [app_config.dart](../lib/core/config/app_config.dart) читає `APP_ENV`, `APP_NAME`,
+  `ENABLE_LOGGING`, `ENABLE_ANALYTICS`, `SHOW_DIAGNOSTICS` через `String.fromEnvironment` (їх задає
+  `--dart-define-from-file`). Якщо `APP_ENV` не задано, середовище береться з Android flavor
+  (`appFlavor`), а без нього це prod. `main.dart` створює `AppConfig` і передає його в
+  `AppProviders`. Звідти його бачать віджети: `context.read<AppConfig>()`.
+* **Що читає конфіг:** назва в `MaterialApp`/`FluentApp` і в заголовку вікна,
+  `EnvBanner` у [tunets_app.dart](../lib/app/tunets_app.dart),
+  [LogBlocObserver](../lib/app/bloc/log_bloc_observer.dart), вибір
+  `NoopAnalyticsService` у `main.dart`, розділ Profile → Diagnostics (лише dev).
+* **Android:** `productFlavors` у [build.gradle.kts](../android/app/build.gradle.kts).
+  Назву під іконкою задає `resValue("string", "app_name", …)`, маніфест бере
+  `@string/app_name`. Іконка dev лежить у `android/app/src/dev/res`
+  (генерація: [tool/make_dev_icon.dart](../tool/make_dev_icon.dart), потім
+  `dart run flutter_launcher_icons -f flutter_launcher_icons-dev.yaml`).
+* **Firebase:** один проєкт для обох. У `google-services.json` два клієнти (по одному на
+  applicationId), тому на Android `Firebase.initializeApp()` викликається без `options`:
+  кожен flavor бере свій запис. Windows, як і раніше, використовує `firebase_options.dart`.
+* **`default-flavor: prod`** у `pubspec.yaml`: без `--flavor` Android збирає prod.
+  Flutter 3.47 підтримує flavors і на Windows, тому exe лежить у
+  `build/windows/x64/<flavor>/runner/Release` (без `--flavor` це `prod`; середовище все одно
+  визначає `APP_ENV` з env-файлу). CI передає `--flavor` і для Windows.
+* **Підпис:** release-збірки підписуються ключем з `android/key.properties` (не в git).
+  Якщо файлу немає, використовується debug-ключ.
+* **Секрети** (`env.json`, keystore, сервісний акаунт) у репозиторії не лежать. Файли
+  `env/*.json` містять лише несекретні прапорці. Ключ Supabase anon і ключі
+  `firebase_options.dart` теж потрапляють у збірку, тож захищеними вони не є. Доступ
+  обмежують правила Firestore і Storage Policies, а не схованість ключа.
+
+### CI/CD — [.github/workflows/ci.yml](../.github/workflows/ci.yml)
+
+```
+push у main ─┐                    ┌─ Android APK (dev) ─→ Artifacts + Firebase App Distribution
+tag v*.*.* ──┼─ Analyze and test ─┤
+manual run ──┘   (pub get,        └─ Windows app (dev) ─→ Artifacts
+PR → main ───── analyze, test)       (на тег: prod) ──────→ GitHub Release (zip + APK)
+```
+
+* Середовище: тег `v*.*.*` дає prod, ручний запуск — вибране, інакше dev (змінна `APP_ENV`).
+* `android` і `windows` мають `needs: check`: якщо `flutter analyze` або тести
+  впали, нічого не збирається. PR тільки перевіряється.
+* `--build-number=${{ github.run_number }}`: кожна збірка має новий versionCode, тож
+  App Tester ставить її як оновлення.
+* Flutter закріплений на версії 3.47.9 (`FLUTTER_VERSION`), як на ПК.
+* Секрети (`ENV_JSON`, `FIREBASE_SERVICE_ACCOUNT`, `ANDROID_KEYSTORE_*`) записуються у файли
+  на runner-і і в лог не потрапляють. Змінні (`FIREBASE_APP_ID_*`, `TESTER_GROUPS`)
+  відкриті. Якщо чогось бракує, крок пропускається з попередженням, а не падає.

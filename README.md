@@ -1,17 +1,23 @@
-# fishing_diary
+# Tunets — fishing diary
 
-A new Flutter project.
+[![CI/CD](https://github.com/VadymMarushka/Tunets/actions/workflows/ci.yml/badge.svg)](https://github.com/VadymMarushka/Tunets/actions/workflows/ci.yml)
 
-## Getting Started
+A Flutter app for keeping a fishing log: trips, spots, weather, tackle and catches.
+Android (Material 3) and Windows (Fluent Design) from one code base.
 
-This project is a starting point for a Flutter application.
+## Run
 
-A few resources to get you started if this is your first Flutter project:
+`env.json` holds the service keys (copy `env.example.json`); `env/dev.json` or
+`env/prod.json` picks the environment.
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+```bash
+# Windows
+flutter run -d windows --dart-define-from-file=env/dev.json --dart-define-from-file=env.json
+# Android (flavors dev / prod)
+flutter run --flavor dev --dart-define-from-file=env/dev.json --dart-define-from-file=env.json
+```
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Docs
+
+- [docs/GUIDE.md](docs/GUIDE.md): code guide (Ukrainian)
+- [docs/LR7-SETUP.md](docs/LR7-SETUP.md): environments and CI/CD setup (Ukrainian)
