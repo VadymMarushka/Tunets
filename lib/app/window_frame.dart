@@ -2,8 +2,10 @@
 
 import 'package:fluent_ui/fluent_ui.dart' as fl;
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../core/config/app_config.dart';
 import '../core/strings/app_strings.dart';
 import '../core/theme/app_colors.dart';
 import '../core/widgets/brand.dart';
@@ -133,11 +135,12 @@ class _WindowTitleBarState extends State<WindowTitleBar> with WindowListener {
               ),
             ),
             const SizedBox(width: 8),
-            const Expanded(
+            Expanded(
               child: DragToMoveArea(
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: Text(AppStrings.appName),
+                  // "Tunets Dev" in development builds (LR7).
+                  child: Text(context.read<AppConfig>().appName),
                 ),
               ),
             ),

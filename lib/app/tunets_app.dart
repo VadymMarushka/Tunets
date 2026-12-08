@@ -6,8 +6,8 @@ import 'package:fluent_ui/fluent_ui.dart' as fl;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../core/config/app_config.dart';
 import '../core/platform/platform_style.dart';
-import '../core/strings/app_strings.dart';
 import '../core/theme/fluent_theme.dart';
 import '../core/theme/material_theme.dart';
 import 'auth_gate.dart';
@@ -28,11 +28,12 @@ class TunetsApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final themeMode = context.select((ThemeBloc bloc) => bloc.state.mode);
+    final config = context.read<AppConfig>();
 
     // ----- Windows (Fluent); the Android (Material 3) version follows -----
     if (PlatformStyle.isFluent) {
       return fl.FluentApp(
-        title: AppStrings.appName,
+        title: config.appName,
         debugShowCheckedModeBanner: false,
         theme: buildFluentTheme(Brightness.light),
         darkTheme: buildFluentTheme(Brightness.dark),
@@ -49,20 +50,55 @@ class TunetsApp extends StatelessWidget {
         // delegate can't serve (a framework error on Ukrainian Windows).
         supportedLocales: const [Locale('en')],
         // Title bar above every page and dialog (mockup).
-        builder: windowFrame
-            ? (context, child) => WindowFrame(child: child!)
-            : null,
+        builder: (context, child) => EnvBanner(
+          config: config,
+          // Bottom-left: the top-right corner holds the window buttons.
+          location: BannerLocation.bottomStart,
+          child: windowFrame ? WindowFrame(child: child!) : child!,
+        ),
         navigatorObservers: [if (windowFrame) WindowTitleBar.modalObserver],
         home: const AuthGate(),
       );
     }
     return MaterialApp(
-      title: AppStrings.appName,
+      title: config.appName,
       debugShowCheckedModeBanner: false,
       theme: buildMaterialTheme(Brightness.light),
       darkTheme: buildMaterialTheme(Brightness.dark),
       themeMode: themeMode,
+      builder: (context, child) => EnvBanner(
+        config: config,
+        location: BannerLocation.topEnd,
+        child: child!,
+      ),
       home: const AuthGate(),
+    );
+  }
+}
+
+/// Development builds (LR7): an orange "DEV" ribbon in a corner of every
+/// screen, so a dev build is never mistaken for the real app. Production:
+/// just [child]. Paint only: taps go through to what's under it.
+class EnvBanner extends StatelessWidget {
+  const EnvBanner({
+    super.key,
+    required this.config,
+    required this.location,
+    required this.child,
+  });
+
+  final AppConfig config;
+  final BannerLocation location;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!config.isDev) return child;
+    return Banner(
+      message: config.env.name.toUpperCase(),
+      location: location,
+      color: const Color(0xFFE8710A),
+      child: child,
     );
   }
 }

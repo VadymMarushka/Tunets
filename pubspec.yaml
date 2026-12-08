@@ -76,6 +76,9 @@ dev_dependencies:
 
 # The following section is specific to Flutter packages.
 flutter:
+  # Android flavor used when `flutter run` / `flutter build apk` get no
+  # --flavor (LR7): production, as before the flavors were added.
+  default-flavor: prod
 
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in

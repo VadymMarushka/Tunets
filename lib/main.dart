@@ -1,12 +1,16 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'app/app_providers.dart';
+import 'app/bloc/log_bloc_observer.dart';
 import 'app/tunets_app.dart';
+import 'core/config/app_config.dart';
 import 'core/platform/platform_style.dart';
 import 'core/services/analytics_service.dart';
 import 'core/services/crash_reporter.dart';
@@ -24,8 +28,10 @@ import 'data/repositories/trips_repository.dart';
 import 'data/repositories/weather_repository.dart';
 import 'firebase_options.dart';
 
-/// Keys passed at build time:
-/// `flutter run --dart-define-from-file=env.json` (see env.example.json).
+/// Keys passed at build time, next to the environment file:
+/// `flutter run --dart-define-from-file=env/dev.json --dart-define-from-file=env.json`
+/// (env/dev.json or env/prod.json: see [AppConfig]; env.json: the keys,
+/// see env.example.json).
 const _sentryDsn = String.fromEnvironment('SENTRY_DSN');
 const _aptabaseAppKey = String.fromEnvironment('APTABASE_APP_KEY');
 
@@ -37,9 +43,24 @@ const _supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // Development or production (LR7): from env/<env>.json or the Android
+  // flavor, never from editing the code.
+  final config = AppConfig.fromEnvironment();
+  if (config.enableLogging) {
+    Bloc.observer = const LogBlocObserver();
+    debugPrint('Starting with $config');
+  }
+
   // Firebase (Auth and Firestore on both platforms; Analytics and
-  // Crashlytics on Android).
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  // Crashlytics on Android). Android reads its options from
+  // google-services.json, which has an entry for each flavor
+  // (ua.lpnu.tunets and ua.lpnu.tunets.dev); Windows uses
+  // firebase_options.dart.
+  await Firebase.initializeApp(
+    options: PlatformStyle.isFluent
+        ? DefaultFirebaseOptions.currentPlatform
+        : null,
+  );
 
   // Cloud Firestore keeps a copy of the user's data on the device: the
   // lists open without network, and changes made offline are queued and
@@ -53,13 +74,21 @@ Future<void> main() async {
   final CrashReporter crashes;
   if (PlatformStyle.isFluent) {
     // Windows: Firebase Analytics and Crashlytics are not available there.
+    // Development builds send no analytics (ENABLE_ANALYTICS=false).
     analytics =
-        await AptabaseAnalyticsService.init(_aptabaseAppKey) ??
+        (config.enableAnalytics
+            ? await AptabaseAnalyticsService.init(_aptabaseAppKey)
+            : null) ??
         const NoopAnalyticsService();
     crashes =
         await SentryReporter.init(_sentryDsn) ?? const NoopCrashReporter();
   } else {
-    analytics = FirebaseAnalyticsService();
+    await FirebaseAnalytics.instance.setAnalyticsCollectionEnabled(
+      config.enableAnalytics,
+    );
+    analytics = config.enableAnalytics
+        ? FirebaseAnalyticsService()
+        : const NoopAnalyticsService();
     crashes = CrashlyticsReporter();
   }
 
@@ -122,6 +151,7 @@ Future<void> main() async {
       settings: SettingsRepository(prefs),
       analytics: analytics,
       crashes: crashes,
+      config: config,
       child: TunetsApp(windowFrame: PlatformStyle.isFluent),
     ),
   );

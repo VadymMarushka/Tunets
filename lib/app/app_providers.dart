@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../core/config/app_config.dart';
 import '../core/services/analytics_service.dart';
 import '../core/services/crash_reporter.dart';
 import '../core/services/photo_cache.dart';
@@ -49,6 +50,7 @@ class AppProviders extends StatelessWidget {
     required this.settings,
     required this.analytics,
     required this.crashes,
+    this.config = AppConfig.prod,
     required this.child,
   });
 
@@ -71,6 +73,10 @@ class AppProviders extends StatelessWidget {
   final SettingsRepository settings;
   final AnalyticsService analytics;
   final CrashReporter crashes;
+
+  /// Development or production (LR7). Tests run as production unless they
+  /// pass another one.
+  final AppConfig config;
   final Widget child;
 
   @override
@@ -90,6 +96,7 @@ class AppProviders extends StatelessWidget {
         RepositoryProvider<SettingsRepository>.value(value: settings),
         RepositoryProvider<AnalyticsService>.value(value: analytics),
         RepositoryProvider<CrashReporter>.value(value: crashes),
+        RepositoryProvider<AppConfig>.value(value: config),
       ],
       child: MultiBlocProvider(
         providers: [
